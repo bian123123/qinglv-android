@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,16 +47,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qinglv.health.data.HealthPresets
+import com.qinglv.health.data.MealEntry
 import com.qinglv.health.data.MealType
 import com.qinglv.health.ui.HealthUiState
 import com.qinglv.health.ui.theme.QingLvColors
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DietScreen(
     uiState: HealthUiState,
     onAddCustomMeal: () -> Unit,
     onQuickAddFood: (MealType, String, Int, Int, Int, Int) -> Unit,
-    onDeleteMeal: (Long) -> Unit,
+    onEditMeal: (MealEntry) -> Unit,
+    onDeleteMeal: (MealEntry) -> Unit,
     onAdjustWater: (Int) -> Unit
 ) {
     var selectedFilter by remember { mutableStateOf<MealType?>(null) }
@@ -143,7 +148,7 @@ fun DietScreen(
                     ) {
                         Column {
                             Text(
-                                text = "今日已摄入",
+                                text = "当日已摄入",
                                 fontSize = 13.sp,
                                 color = QingLvColors.HeroSubtext
                             )
@@ -237,7 +242,7 @@ fun DietScreen(
                     Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "今日饮水 ${uiState.dayWaterCups} / ${uiState.goals.dailyWaterCupsTarget} 杯",
+                            text = "当日饮水 ${uiState.dayWaterCups} / ${uiState.goals.dailyWaterCupsTarget} 杯",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = QingLvColors.InkPrimary
@@ -278,6 +283,51 @@ fun DietScreen(
                                 tint = Color.White,
                                 modifier = Modifier.size(18.dp)
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Recently eaten 1-tap reuse chips
+        if (uiState.recentMeals.isNotEmpty()) {
+            item {
+                Column {
+                    Text(
+                        text = "最近吃过 · 点一下快速复录",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = QingLvColors.InkPrimary
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        uiState.recentMeals.forEach { meal ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(QingLvColors.CardSurface)
+                                    .clickable {
+                                        onQuickAddFood(
+                                            meal.mealType,
+                                            meal.name,
+                                            meal.calories,
+                                            meal.proteinG,
+                                            meal.carbsG,
+                                            meal.fatG
+                                        )
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = "+ ${meal.name} (${meal.calories}kcal)",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = QingLvColors.InkPrimary
+                                )
+                            }
                         }
                     }
                 }
@@ -380,7 +430,7 @@ fun DietScreen(
         if (uiState.dayMeals.isNotEmpty()) {
             item {
                 Text(
-                    text = "今日饮食明细",
+                    text = "当日饮食明细",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = QingLvColors.InkPrimary,
@@ -388,13 +438,19 @@ fun DietScreen(
                 )
             }
             items(uiState.dayMeals, key = { "meal_${it.id}" }) { meal ->
+                val macroSummary = if (meal.proteinG > 0 || meal.carbsG > 0 || meal.fatG > 0) {
+                    " · 蛋白 ${meal.proteinG}g / 碳水 ${meal.carbsG}g"
+                } else {
+                    ""
+                }
                 RecordItemCard(
                     icon = Icons.Rounded.Restaurant,
                     iconBg = QingLvColors.PeachSoft,
                     iconTint = QingLvColors.PeachInk,
                     title = "${meal.mealType.label} · ${meal.name}",
-                    subtitle = "${meal.calories} kcal · 蛋白 ${meal.proteinG}g / 碳水 ${meal.carbsG}g",
-                    onDelete = { onDeleteMeal(meal.id) }
+                    subtitle = "${meal.calories} kcal$macroSummary",
+                    onClick = { onEditMeal(meal) },
+                    onDelete = { onDeleteMeal(meal) }
                 )
             }
         }

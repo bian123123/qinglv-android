@@ -3,8 +3,11 @@ package com.qinglv.health
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -22,6 +25,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.DirectionsRun
@@ -32,7 +36,13 @@ import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,6 +50,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,10 +59,12 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.qinglv.health.data.WeightConverter
 import com.qinglv.health.ui.HealthViewModel
 import com.qinglv.health.ui.components.ActiveSheet
 import com.qinglv.health.ui.components.AddMealSheet
@@ -65,6 +78,12 @@ import com.qinglv.health.ui.screens.TrendsScreen
 import com.qinglv.health.ui.screens.WorkoutScreen
 import com.qinglv.health.ui.theme.QingLvColors
 import com.qinglv.health.ui.theme.QingLvTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -101,57 +120,206 @@ private enum class BottomTab(
 @Composable
 private fun QingLvApp(viewModel: HealthViewModel = viewModel()) {
     val uiState by viewModel.uiState.collectAsState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
     var currentTab by remember { mutableStateOf(BottomTab.TODAY) }
-    var activeSheet by remember { mutableStateOf(ActiveSheet.NONE) }
+    var activeSheet by remember { mutableStateOf<ActiveSheet>(ActiveSheet.None) }
+
+    fun showUndoSnackbar(message: String) {
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = message,
+                actionLabel = "撤销",
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                viewModel.undoLastDelete()
+            }
+        }
+    }
+
+    fun showInfoSnackbar(message: String) {
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(
+                message = message,
+                duration = SnackbarDuration.Short
+            )
+        }
+    }
+
+    // SAF JSON Backup Export Launcher
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val ok = runCatching {
+                    val json = viewModel.exportBackupJson()
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(json.toByteArray(Charsets.UTF_8))
+                        } ?: error("Cannot open output stream")
+                    }
+                }.isSuccess
+                showInfoSnackbar(if (ok) "数据备份已导出" else "导出失败，请重试")
+            }
+        }
+    }
+
+    // SAF JSON Backup Import Launcher
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val json = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                            it.readText()
+                        }
+                    }.getOrNull()
+                }
+                if (json != null) {
+                    viewModel.importBackupJson(json) { ok ->
+                        showInfoSnackbar(if (ok) "数据已成功恢复" else "备份文件格式无效")
+                    }
+                } else {
+                    showInfoSnackbar("无法读取备份文件")
+                }
+            }
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(QingLvColors.Background)
     ) {
-        // Full-bleed scrolling screen content (passes smoothly beneath the bottom gradient fade)
-        Box(
+        // Full-bleed scrolling screen content
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
         ) {
-            when (currentTab) {
-                BottomTab.TODAY -> TodayScreen(
-                    uiState = uiState,
-                    onSelectDate = viewModel::selectDate,
-                    onOpenQuickAdd = { activeSheet = ActiveSheet.QUICK_HUB },
-                    onOpenGoals = { activeSheet = ActiveSheet.GOALS_SETTINGS },
-                    onAddWaterCup = { viewModel.adjustWater(1) },
-                    onDeleteWeight = viewModel::deleteWeight,
-                    onDeleteWorkout = viewModel::deleteWorkout,
-                    onDeleteMeal = viewModel::deleteMeal
-                )
+            // Subtle floating timer banner when running on another tab
+            AnimatedVisibility(visible = uiState.timerIsRunning && currentTab != BottomTab.WORKOUT) {
+                val mins = uiState.timerElapsedSeconds / 60
+                val secs = uiState.timerElapsedSeconds % 60
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 6.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(QingLvColors.PlumHeroStart)
+                        .clickable { currentTab = BottomTab.WORKOUT }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Timer,
+                            contentDescription = null,
+                            tint = QingLvColors.LimeAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "${uiState.activeTimerPreset.title} · 计时中",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White
+                        )
+                    }
+                    Text(
+                        text = String.format(Locale.US, "%02d:%02d", mins, secs),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = QingLvColors.LimeAccent
+                    )
+                }
+            }
 
-                BottomTab.WORKOUT -> WorkoutScreen(
-                    uiState = uiState,
-                    onAddCustomWorkout = { activeSheet = ActiveSheet.ADD_WORKOUT },
-                    onQuickLogWorkout = viewModel::addWorkout,
-                    onDeleteWorkout = viewModel::deleteWorkout
-                )
+            Box(modifier = Modifier.weight(1f)) {
+                when (currentTab) {
+                    BottomTab.TODAY -> TodayScreen(
+                        uiState = uiState,
+                        onSelectDate = viewModel::selectDate,
+                        onPreviousWeek = viewModel::previousWeek,
+                        onNextWeek = viewModel::nextWeek,
+                        onJumpToToday = viewModel::jumpToToday,
+                        onOpenQuickAdd = { activeSheet = ActiveSheet.QuickHub },
+                        onOpenGoals = { activeSheet = ActiveSheet.GoalsSettings },
+                        onAddWaterCup = { viewModel.adjustWater(1) },
+                        onEditWeight = { activeSheet = ActiveSheet.WeightEditor(it) },
+                        onDeleteWeight = { entry ->
+                            val label = WeightConverter.formatWithUnit(entry.weightKg, uiState.weightUnit)
+                            viewModel.deleteWeightEntry(entry, label)
+                            showUndoSnackbar("已删除体重 $label")
+                        },
+                        onEditWorkout = { activeSheet = ActiveSheet.WorkoutEditor(it) },
+                        onDeleteWorkout = { entry ->
+                            viewModel.deleteWorkoutEntry(entry)
+                            showUndoSnackbar("已删除运动「${entry.title}」")
+                        },
+                        onEditMeal = { activeSheet = ActiveSheet.MealEditor(it) },
+                        onDeleteMeal = { entry ->
+                            viewModel.deleteMealEntry(entry)
+                            showUndoSnackbar("已删除饮食「${entry.name}」")
+                        }
+                    )
 
-                BottomTab.DIET -> DietScreen(
-                    uiState = uiState,
-                    onAddCustomMeal = { activeSheet = ActiveSheet.ADD_MEAL },
-                    onQuickAddFood = viewModel::addMeal,
-                    onDeleteMeal = viewModel::deleteMeal,
-                    onAdjustWater = viewModel::adjustWater
-                )
+                    BottomTab.WORKOUT -> WorkoutScreen(
+                        uiState = uiState,
+                        onAddCustomWorkout = { activeSheet = ActiveSheet.WorkoutEditor(null) },
+                        onSelectTimerPreset = viewModel::selectTimerPreset,
+                        onToggleTimer = viewModel::toggleTimer,
+                        onFinishTimer = {
+                            viewModel.finishTimerAndLog()
+                            showInfoSnackbar("计时运动已自动记录")
+                        },
+                        onResetTimer = viewModel::resetTimer,
+                        onQuickLogWorkout = viewModel::addWorkout,
+                        onEditWorkout = { activeSheet = ActiveSheet.WorkoutEditor(it) },
+                        onDeleteWorkout = { entry ->
+                            viewModel.deleteWorkoutEntry(entry)
+                            showUndoSnackbar("已删除运动「${entry.title}」")
+                        }
+                    )
 
-                BottomTab.TRENDS -> TrendsScreen(
-                    uiState = uiState,
-                    onAddWeight = { activeSheet = ActiveSheet.ADD_WEIGHT },
-                    onDeleteWeight = viewModel::deleteWeight
-                )
+                    BottomTab.DIET -> DietScreen(
+                        uiState = uiState,
+                        onAddCustomMeal = { activeSheet = ActiveSheet.MealEditor(null) },
+                        onQuickAddFood = viewModel::addMeal,
+                        onEditMeal = { activeSheet = ActiveSheet.MealEditor(it) },
+                        onDeleteMeal = { entry ->
+                            viewModel.deleteMealEntry(entry)
+                            showUndoSnackbar("已删除饮食「${entry.name}」")
+                        },
+                        onAdjustWater = viewModel::adjustWater
+                    )
+
+                    BottomTab.TRENDS -> TrendsScreen(
+                        uiState = uiState,
+                        onToggleWeightUnit = viewModel::toggleWeightUnit,
+                        onAddWeight = { activeSheet = ActiveSheet.WeightEditor(null) },
+                        onEditWeight = { activeSheet = ActiveSheet.WeightEditor(it) },
+                        onDeleteWeight = { entry ->
+                            val label = WeightConverter.formatWithUnit(entry.weightKg, uiState.weightUnit)
+                            viewModel.deleteWeightEntry(entry, label)
+                            showUndoSnackbar("已删除体重 $label")
+                        }
+                    )
+                }
             }
         }
 
-        // Bottom safe-area gradient fade-out scrim + floating compact capsule tab bar
-        Box(
+        // Bottom safe-area gradient fade-out scrim + Snackbar + floating compact capsule tab bar
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -165,8 +333,21 @@ private fun QingLvApp(viewModel: HealthViewModel = viewModel()) {
                 )
                 .navigationBarsPadding()
                 .padding(start = 22.dp, end = 22.dp, top = 26.dp, bottom = 10.dp),
-            contentAlignment = Alignment.Center
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(bottom = 8.dp)
+            ) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    shape = RoundedCornerShape(18.dp),
+                    containerColor = QingLvColors.PlumHeroStart,
+                    contentColor = Color.White,
+                    actionColor = QingLvColors.LimeAccent
+                )
+            }
+
             FloatingCapsuleTabBar(
                 currentTab = currentTab,
                 onSelectTab = { currentTab = it }
@@ -174,38 +355,73 @@ private fun QingLvApp(viewModel: HealthViewModel = viewModel()) {
         }
     }
 
-    when (activeSheet) {
-        ActiveSheet.QUICK_HUB -> QuickAddHubSheet(
-            onDismiss = { activeSheet = ActiveSheet.NONE },
-            onSelectWeight = { activeSheet = ActiveSheet.ADD_WEIGHT },
-            onSelectWorkout = { activeSheet = ActiveSheet.ADD_WORKOUT },
-            onSelectMeal = { activeSheet = ActiveSheet.ADD_MEAL },
+    when (val sheet = activeSheet) {
+        is ActiveSheet.QuickHub -> QuickAddHubSheet(
+            onDismiss = { activeSheet = ActiveSheet.None },
+            onSelectWeight = { activeSheet = ActiveSheet.WeightEditor(null) },
+            onSelectWorkout = { activeSheet = ActiveSheet.WorkoutEditor(null) },
+            onSelectMeal = { activeSheet = ActiveSheet.MealEditor(null) },
             onAddWaterCup = { viewModel.adjustWater(1) }
         )
 
-        ActiveSheet.ADD_WEIGHT -> AddWeightSheet(
-            initialWeight = uiState.latestWeightKg,
-            onDismiss = { activeSheet = ActiveSheet.NONE },
-            onSave = viewModel::addWeight
+        is ActiveSheet.WeightEditor -> AddWeightSheet(
+            editing = sheet.editing,
+            initialWeightKg = uiState.latestWeightKg,
+            weightUnit = uiState.weightUnit,
+            onToggleUnit = viewModel::toggleWeightUnit,
+            onDismiss = { activeSheet = ActiveSheet.None },
+            onSave = { weightKg, note ->
+                val editing = sheet.editing
+                if (editing != null) {
+                    viewModel.updateWeight(editing.id, weightKg, note)
+                } else {
+                    viewModel.addWeight(weightKg, note)
+                }
+            }
         )
 
-        ActiveSheet.ADD_WORKOUT -> AddWorkoutSheet(
-            onDismiss = { activeSheet = ActiveSheet.NONE },
-            onSave = viewModel::addWorkout
+        is ActiveSheet.WorkoutEditor -> AddWorkoutSheet(
+            editing = sheet.editing,
+            onDismiss = { activeSheet = ActiveSheet.None },
+            onSave = { title, category, mins, kcal, note ->
+                val editing = sheet.editing
+                if (editing != null) {
+                    viewModel.updateWorkout(editing.id, title, category, mins, kcal, note)
+                } else {
+                    viewModel.addWorkout(title, category, mins, kcal, note)
+                }
+            }
         )
 
-        ActiveSheet.ADD_MEAL -> AddMealSheet(
-            onDismiss = { activeSheet = ActiveSheet.NONE },
-            onSave = viewModel::addMeal
+        is ActiveSheet.MealEditor -> AddMealSheet(
+            editing = sheet.editing,
+            onDismiss = { activeSheet = ActiveSheet.None },
+            onSave = { mealType, name, calories, p, c, f ->
+                val editing = sheet.editing
+                if (editing != null) {
+                    viewModel.updateMeal(editing.id, mealType, name, calories, p, c, f)
+                } else {
+                    viewModel.addMeal(mealType, name, calories, p, c, f)
+                }
+            }
         )
 
-        ActiveSheet.GOALS_SETTINGS -> GoalsSettingsSheet(
+        is ActiveSheet.GoalsSettings -> GoalsSettingsSheet(
             currentGoals = uiState.goals,
-            onDismiss = { activeSheet = ActiveSheet.NONE },
-            onSave = viewModel::updateGoals
+            onDismiss = { activeSheet = ActiveSheet.None },
+            onSave = viewModel::updateGoals,
+            onExportBackup = {
+                activeSheet = ActiveSheet.None
+                val stamp = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)
+                exportLauncher.launch("qinglv-backup-$stamp.json")
+            },
+            onImportBackup = {
+                activeSheet = ActiveSheet.None
+                importLauncher.launch(arrayOf("application/json", "*/*"))
+            }
         )
 
-        ActiveSheet.NONE -> Unit
+        is ActiveSheet.None -> Unit
     }
 }
 

@@ -66,7 +66,8 @@ class HealthDatabaseHelper(context: Context) :
                 daily_calorie_target INTEGER NOT NULL,
                 daily_exercise_minutes_target INTEGER NOT NULL,
                 daily_water_cups_target INTEGER NOT NULL,
-                badge_char TEXT NOT NULL
+                badge_char TEXT NOT NULL,
+                weight_unit TEXT NOT NULL DEFAULT 'KG'
             )
             """.trimIndent()
         )
@@ -75,12 +76,18 @@ class HealthDatabaseHelper(context: Context) :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        db.execSQL("DROP TABLE IF EXISTS weights")
-        db.execSQL("DROP TABLE IF EXISTS workouts")
-        db.execSQL("DROP TABLE IF EXISTS meals")
-        db.execSQL("DROP TABLE IF EXISTS water")
-        db.execSQL("DROP TABLE IF EXISTS goals")
-        onCreate(db)
+        if (oldVersion < 2) {
+            db.execSQL("DROP TABLE IF EXISTS weights")
+            db.execSQL("DROP TABLE IF EXISTS workouts")
+            db.execSQL("DROP TABLE IF EXISTS meals")
+            db.execSQL("DROP TABLE IF EXISTS water")
+            db.execSQL("DROP TABLE IF EXISTS goals")
+            onCreate(db)
+            return
+        }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE goals ADD COLUMN weight_unit TEXT NOT NULL DEFAULT 'KG'")
+        }
     }
 
     private fun initDefaultGoals(db: SQLiteDatabase) {
@@ -92,11 +99,12 @@ class HealthDatabaseHelper(context: Context) :
             put("daily_exercise_minutes_target", 30)
             put("daily_water_cups_target", 8)
             put("badge_char", "律")
+            put("weight_unit", WeightUnit.KG.name)
         })
     }
 
     companion object {
         private const val DATABASE_NAME = "qinglv_health.db"
-        private const val DATABASE_VERSION = 2
+        private const val DATABASE_VERSION = 3
     }
 }

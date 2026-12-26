@@ -20,9 +20,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.MonitorWeight
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Restaurant
@@ -46,6 +48,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.qinglv.health.data.MealEntry
+import com.qinglv.health.data.WeightConverter
+import com.qinglv.health.data.WeightEntry
+import com.qinglv.health.data.WorkoutEntry
 import com.qinglv.health.ui.HealthUiState
 import com.qinglv.health.ui.theme.QingLvColors
 import java.time.DayOfWeek
@@ -56,12 +62,18 @@ import java.time.format.DateTimeFormatter
 fun TodayScreen(
     uiState: HealthUiState,
     onSelectDate: (LocalDate) -> Unit,
+    onPreviousWeek: () -> Unit,
+    onNextWeek: () -> Unit,
+    onJumpToToday: () -> Unit,
     onOpenQuickAdd: () -> Unit,
     onOpenGoals: () -> Unit,
     onAddWaterCup: () -> Unit,
-    onDeleteWeight: (Long) -> Unit,
-    onDeleteWorkout: (Long) -> Unit,
-    onDeleteMeal: (Long) -> Unit
+    onEditWeight: (WeightEntry) -> Unit,
+    onDeleteWeight: (WeightEntry) -> Unit,
+    onEditWorkout: (WorkoutEntry) -> Unit,
+    onDeleteWorkout: (WorkoutEntry) -> Unit,
+    onEditMeal: (MealEntry) -> Unit,
+    onDeleteMeal: (MealEntry) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier
@@ -70,26 +82,28 @@ fun TodayScreen(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 116.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        // 1. Top Header (matching YAOAN · 日常训练 / 每天，好一点。 / emblem)
         item {
             TodayHeader(
                 selectedDate = uiState.selectedDate,
+                isToday = uiState.isTodaySelected,
                 badgeChar = uiState.goals.badgeChar,
+                onJumpToToday = onJumpToToday,
                 onEmblemClick = onOpenGoals
             )
         }
 
-        // 2. 7-Day Horizontal Week Strip
         item {
             WeekStrip(
                 weekDates = uiState.weekDates,
                 selectedDate = uiState.selectedDate,
                 loggedDates = uiState.loggedDates,
-                onSelectDate = onSelectDate
+                canGoNextWeek = uiState.canGoNextWeek,
+                onSelectDate = onSelectDate,
+                onPreviousWeek = onPreviousWeek,
+                onNextWeek = onNextWeek
             )
         }
 
-        // 3. Signature Dark Plum Hero Card with Lime CTA
         item {
             HeroHealthCard(
                 uiState = uiState,
@@ -98,17 +112,18 @@ fun TodayScreen(
             )
         }
 
-        // 4. 3-Column White Summary Stats Card
         item {
             SummaryStatsCard(
                 workoutCount = uiState.dayWorkouts.size,
+                exerciseGoalMet = uiState.exerciseGoalMet,
                 waterCups = uiState.dayWaterCups,
+                waterGoalMet = uiState.waterGoalMet,
+                streakDays = uiState.streakDays,
                 totalLoggedDays = uiState.totalLoggedDays,
                 onWaterClick = onAddWaterCup
             )
         }
 
-        // 5. Section Header: 今日健康记录 + 快速添加 >
         item {
             Row(
                 modifier = Modifier
@@ -118,7 +133,7 @@ fun TodayScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "今日健康记录",
+                    text = if (uiState.isTodaySelected) "今日健康记录" else "${uiState.selectedDate.monthValue}月${uiState.selectedDate.dayOfMonth}日记录",
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     color = QingLvColors.InkPrimary
@@ -146,7 +161,6 @@ fun TodayScreen(
             }
         }
 
-        // 6. Today's Weight, Workout, and Meal Cards
         val isEmpty = uiState.dayWeights.isEmpty() &&
             uiState.dayWorkouts.isEmpty() &&
             uiState.dayMeals.isEmpty()
@@ -187,31 +201,39 @@ fun TodayScreen(
                     icon = Icons.Rounded.MonitorWeight,
                     iconBg = QingLvColors.VioletSoft,
                     iconTint = QingLvColors.VioletPrimary,
-                    title = "体重 · ${String.format("%.1f", entry.weightKg)} kg",
-                    subtitle = entry.note.ifBlank { "日常体重打卡" },
-                    onDelete = { onDeleteWeight(entry.id) }
+                    title = "体重 · ${WeightConverter.formatWithUnit(entry.weightKg, uiState.weightUnit)}",
+                    subtitle = entry.note.ifBlank { "日常体重打卡 · 点击可编辑" },
+                    onClick = { onEditWeight(entry) },
+                    onDelete = { onDeleteWeight(entry) }
                 )
             }
 
             items(uiState.dayWorkouts, key = { "ex_${it.id}" }) { entry ->
                 RecordItemCard(
-                    icon = Icons.Rounded.DirectionsRun,
+                    icon = Icons.AutoMirrored.Rounded.DirectionsRun,
                     iconBg = QingLvColors.MintSoft,
                     iconTint = QingLvColors.MintInk,
                     title = entry.title,
                     subtitle = "${entry.category.label} · ${entry.durationMinutes} 分钟 · 消耗 ${entry.caloriesBurned} kcal",
-                    onDelete = { onDeleteWorkout(entry.id) }
+                    onClick = { onEditWorkout(entry) },
+                    onDelete = { onDeleteWorkout(entry) }
                 )
             }
 
             items(uiState.dayMeals, key = { "m_${it.id}" }) { entry ->
+                val macroSummary = if (entry.proteinG > 0 || entry.carbsG > 0 || entry.fatG > 0) {
+                    " · 蛋白 ${entry.proteinG}g / 碳水 ${entry.carbsG}g"
+                } else {
+                    ""
+                }
                 RecordItemCard(
                     icon = Icons.Rounded.Restaurant,
                     iconBg = QingLvColors.PeachSoft,
                     iconTint = QingLvColors.PeachInk,
                     title = "${entry.mealType.label} · ${entry.name}",
-                    subtitle = "${entry.calories} kcal · 蛋白 ${entry.proteinG}g / 碳水 ${entry.carbsG}g",
-                    onDelete = { onDeleteMeal(entry.id) }
+                    subtitle = "${entry.calories} kcal$macroSummary",
+                    onClick = { onEditMeal(entry) },
+                    onDelete = { onDeleteMeal(entry) }
                 )
             }
         }
@@ -221,7 +243,9 @@ fun TodayScreen(
 @Composable
 private fun TodayHeader(
     selectedDate: LocalDate,
+    isToday: Boolean,
     badgeChar: String,
+    onJumpToToday: () -> Unit,
     onEmblemClick: () -> Unit
 ) {
     Row(
@@ -230,13 +254,32 @@ private fun TodayHeader(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "QINGLV · 轻律日常",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 1.sp,
-                color = QingLvColors.VioletPrimary
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "QINGLV · 轻律日常",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.sp,
+                    color = QingLvColors.VioletPrimary
+                )
+                if (!isToday) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(QingLvColors.VioletSoft)
+                            .clickable(onClick = onJumpToToday)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "回今天",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = QingLvColors.VioletPrimary
+                        )
+                    }
+                }
+            }
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = "每天，好一点。",
@@ -275,55 +318,93 @@ private fun WeekStrip(
     weekDates: List<LocalDate>,
     selectedDate: LocalDate,
     loggedDates: Set<String>,
-    onSelectDate: (LocalDate) -> Unit
+    canGoNextWeek: Boolean,
+    onSelectDate: (LocalDate) -> Unit,
+    onPreviousWeek: () -> Unit,
+    onNextWeek: () -> Unit
 ) {
     val formatter = DateTimeFormatter.ISO_LOCAL_DATE
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        weekDates.forEach { date ->
-            val isSelected = date == selectedDate
-            val hasLog = loggedDates.contains(date.format(formatter))
-            Column(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable { onSelectDate(date) }
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = chineseWeekdayShort(date.dayOfWeek),
-                    fontSize = 12.sp,
-                    color = if (isSelected) QingLvColors.VioletPrimary else QingLvColors.InkMuted
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Box(
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onPreviousWeek),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ChevronLeft,
+                contentDescription = "上一周",
+                tint = QingLvColors.InkMuted,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+
+        Row(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            weekDates.forEach { date ->
+                val isSelected = date == selectedDate
+                val hasLog = loggedDates.contains(date.format(formatter))
+                Column(
                     modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(if (isSelected) QingLvColors.VioletPrimary else Color.Transparent),
-                    contentAlignment = Alignment.Center
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onSelectDate(date) }
+                        .padding(horizontal = 2.dp, vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = date.dayOfMonth.toString(),
-                        fontSize = 15.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                        color = if (isSelected) Color.White else QingLvColors.InkPrimary
+                        text = chineseWeekdayShort(date.dayOfWeek),
+                        fontSize = 11.sp,
+                        color = if (isSelected) QingLvColors.VioletPrimary else QingLvColors.InkMuted
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(if (isSelected) QingLvColors.VioletPrimary else Color.Transparent),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = date.dayOfMonth.toString(),
+                            fontSize = 14.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                            color = if (isSelected) Color.White else QingLvColors.InkPrimary
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(4.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (hasLog && !isSelected) QingLvColors.VioletPrimary.copy(alpha = 0.5f)
+                                else Color.Transparent
+                            )
                     )
                 }
-                Spacer(modifier = Modifier.height(4.dp))
-                Box(
-                    modifier = Modifier
-                        .size(4.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (hasLog && !isSelected) QingLvColors.VioletPrimary.copy(alpha = 0.45f)
-                            else Color.Transparent
-                        )
-                )
             }
+        }
+
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .clickable(enabled = canGoNextWeek, onClick = onNextWeek),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = "下一周",
+                tint = if (canGoNextWeek) QingLvColors.InkMuted else QingLvColors.DividerLight,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }
@@ -348,7 +429,6 @@ private fun HeroHealthCard(
             .clip(RoundedCornerShape(28.dp))
             .background(heroGradient)
     ) {
-        // Subtle decorative concentric ring on the right (matching reference image)
         Canvas(modifier = Modifier.matchParentSize()) {
             val center = Offset(x = size.width * 0.84f, y = size.height * 0.38f)
             drawCircle(
@@ -397,7 +477,7 @@ private fun HeroHealthCard(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Settings,
-                        contentDescription = "目标设置",
+                        contentDescription = "目标与设置",
                         tint = Color.White.copy(alpha = 0.9f),
                         modifier = Modifier.size(20.dp)
                     )
@@ -424,19 +504,19 @@ private fun HeroHealthCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(24.dp)
+                horizontalArrangement = Arrangement.spacedBy(22.dp)
             ) {
                 HeroMetric(
-                    value = uiState.latestWeightKg?.let { String.format("%.1f", it) } ?: "--",
-                    label = "当前体重 (kg)"
+                    value = uiState.latestWeightKg?.let { WeightConverter.formatValue(it, uiState.weightUnit) } ?: "--",
+                    label = "当前体重 (${uiState.weightUnit.symbol})"
                 )
                 HeroMetric(
                     value = uiState.totalCaloriesIn.toString(),
-                    label = "摄入千卡 / ${uiState.goals.dailyCalorieTarget}"
+                    label = "摄入 / ${uiState.goals.dailyCalorieTarget}"
                 )
                 HeroMetric(
                     value = uiState.totalExerciseMinutes.toString(),
-                    label = "运动分钟"
+                    label = "运动 / ${uiState.goals.dailyExerciseMinutesTarget}分"
                 )
             }
 
@@ -490,7 +570,10 @@ private fun HeroMetric(value: String, label: String) {
 @Composable
 private fun SummaryStatsCard(
     workoutCount: Int,
+    exerciseGoalMet: Boolean,
     waterCups: Int,
+    waterGoalMet: Boolean,
+    streakDays: Int,
     totalLoggedDays: Int,
     onWaterClick: () -> Unit
 ) {
@@ -504,25 +587,28 @@ private fun SummaryStatsCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 20.dp, horizontal = 12.dp),
+                .padding(vertical = 18.dp, horizontal = 12.dp),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
             StatColumn(
                 value = workoutCount.toString(),
                 label = "今日运动记录",
+                goalMet = exerciseGoalMet,
                 modifier = Modifier.weight(1f)
             )
             StatColumn(
                 value = waterCups.toString(),
                 label = "今日饮水(点+1)",
+                goalMet = waterGoalMet,
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(14.dp))
                     .clickable(onClick = onWaterClick)
             )
             StatColumn(
-                value = totalLoggedDays.toString(),
-                label = "累计打卡天数",
+                value = streakDays.toString(),
+                label = if (totalLoggedDays > streakDays) "连续打卡(共${totalLoggedDays}天)" else "连续打卡天数",
+                goalMet = streakDays > 0,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -533,22 +619,34 @@ private fun SummaryStatsCard(
 private fun StatColumn(
     value: String,
     label: String,
+    goalMet: Boolean,
     modifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier.padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            text = value,
-            fontSize = 26.sp,
-            fontWeight = FontWeight.Bold,
-            color = QingLvColors.InkPrimary
-        )
-        Spacer(modifier = Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = value,
+                fontSize = 25.sp,
+                fontWeight = FontWeight.Bold,
+                color = QingLvColors.InkPrimary
+            )
+            if (goalMet) {
+                Spacer(modifier = Modifier.width(3.dp))
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = "已达标",
+                    tint = QingLvColors.MintInk,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(5.dp))
         Text(
             text = label,
-            fontSize = 12.sp,
+            fontSize = 11.sp,
             color = QingLvColors.InkMuted
         )
     }
@@ -561,6 +659,7 @@ fun RecordItemCard(
     iconTint: Color,
     title: String,
     subtitle: String,
+    onClick: () -> Unit = {},
     onDelete: () -> Unit
 ) {
     Surface(
@@ -569,6 +668,8 @@ fun RecordItemCard(
         modifier = Modifier
             .fillMaxWidth()
             .shadow(4.dp, RoundedCornerShape(22.dp), ambientColor = Color(0x10000000))
+            .clip(RoundedCornerShape(22.dp))
+            .clickable(onClick = onClick)
     ) {
         Row(
             modifier = Modifier

@@ -25,6 +25,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,20 +43,31 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.qinglv.health.data.TrendRange
+import com.qinglv.health.data.WeightConverter
 import com.qinglv.health.data.WeightEntry
+import com.qinglv.health.data.WeightUnit
 import com.qinglv.health.ui.HealthUiState
 import com.qinglv.health.ui.theme.QingLvColors
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.abs
 
 @Composable
 fun TrendsScreen(
     uiState: HealthUiState,
+    onToggleWeightUnit: () -> Unit,
     onAddWeight: () -> Unit,
-    onDeleteWeight: (Long) -> Unit
+    onEditWeight: (WeightEntry) -> Unit,
+    onDeleteWeight: (WeightEntry) -> Unit
 ) {
-    val latestWeight = uiState.latestWeightKg
-    val targetWeight = uiState.goals.targetWeightKg
-    val diff = latestWeight?.let { it - targetWeight }
+    var selectedRange by remember { mutableStateOf(TrendRange.DAYS_30) }
+    val unit = uiState.weightUnit
+
+    val latestWeightKg = uiState.latestWeightKg
+    val targetWeightKg = uiState.goals.targetWeightKg
+    val diffKg = latestWeightKg?.let { it - targetWeightKg }
     val bmi = uiState.bmi
     val bmiLabel = when {
         bmi == null -> "--"
@@ -60,6 +75,17 @@ fun TrendsScreen(
         bmi < 24.0f -> "理想"
         bmi < 28.0f -> "偏重"
         else -> "超重"
+    }
+
+    val filteredWeights = remember(uiState.allWeights, selectedRange) {
+        val days = selectedRange.days
+        if (days == null) {
+            uiState.allWeights
+        } else {
+            val cutoff = LocalDate.now().minusDays(days.toLong() - 1)
+                .format(DateTimeFormatter.ISO_LOCAL_DATE)
+            uiState.allWeights.filter { it.date >= cutoff }
+        }
     }
 
     LazyColumn(
@@ -92,27 +118,48 @@ fun TrendsScreen(
                     )
                 }
 
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(QingLvColors.VioletSoft)
-                        .clickable(onClick = onAddWeight)
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = null,
-                            tint = QingLvColors.VioletPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
+                    // Instant global kg <-> 斤 switcher
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(QingLvColors.CardSurface)
+                            .clickable(onClick = onToggleWeightUnit)
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
                         Text(
-                            text = "记体重",
-                            fontSize = 13.sp,
+                            text = if (unit == WeightUnit.KG) "kg ⇄ 斤" else "斤 ⇄ kg",
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = QingLvColors.VioletPrimary
+                            color = QingLvColors.InkSecondary
                         )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(QingLvColors.VioletSoft)
+                            .clickable(onClick = onAddWeight)
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                tint = QingLvColors.VioletPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "记体重",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = QingLvColors.VioletPrimary
+                            )
+                        }
                     }
                 }
             }
@@ -149,7 +196,7 @@ fun TrendsScreen(
                                 .padding(horizontal = 12.dp, vertical = 5.dp)
                         ) {
                             Text(
-                                text = "BMI ${bmi?.let { String.format("%.1f", it) } ?: "--"} · $bmiLabel",
+                                text = "BMI ${bmi?.let { String.format(Locale.US, "%.1f", it) } ?: "--"} · $bmiLabel",
                                 fontSize = 12.sp,
                                 color = QingLvColors.LimeAccent,
                                 fontWeight = FontWeight.Medium
@@ -160,14 +207,14 @@ fun TrendsScreen(
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
-                            text = latestWeight?.let { String.format("%.1f", it) } ?: "--",
+                            text = latestWeightKg?.let { WeightConverter.formatValue(it, unit) } ?: "--",
                             fontSize = 42.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "kg",
+                            text = unit.symbol,
                             fontSize = 16.sp,
                             color = QingLvColors.HeroSubtext,
                             modifier = Modifier.padding(bottom = 8.dp)
@@ -175,11 +222,12 @@ fun TrendsScreen(
                     }
 
                     Spacer(modifier = Modifier.height(10.dp))
+                    val targetFormatted = WeightConverter.formatWithUnit(targetWeightKg, unit)
                     val targetText = when {
-                        diff == null -> "记录一次体重，开启你的变化曲线"
-                        abs(diff) < 0.1f -> "已达成目标体重 ${String.format("%.1f", targetWeight)} kg！"
-                        diff > 0 -> "距离目标 ${String.format("%.1f", targetWeight)} kg 还差 ${String.format("%.1f", diff)} kg"
-                        else -> "已低于目标 ${String.format("%.1f", targetWeight)} kg 约 ${String.format("%.1f", -diff)} kg"
+                        diffKg == null -> "记录一次体重，开启你的变化曲线"
+                        abs(diffKg) < 0.05f -> "已达成目标体重 $targetFormatted！"
+                        diffKg > 0 -> "距离目标 $targetFormatted 还差 ${WeightConverter.formatWithUnit(diffKg, unit)}"
+                        else -> "已低于目标 $targetFormatted 约 ${WeightConverter.formatWithUnit(-diffKg, unit)}"
                     }
                     Text(
                         text = targetText,
@@ -190,7 +238,7 @@ fun TrendsScreen(
             }
         }
 
-        // Smooth Weight Trend Line Chart Card
+        // Smooth Weight Trend Line Chart Card with 7天 / 30天 / 全部 switcher
         item {
             Surface(
                 shape = RoundedCornerShape(24.dp),
@@ -210,20 +258,35 @@ fun TrendsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "近期体重变化曲线",
+                            text = "体重变化曲线",
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = QingLvColors.InkPrimary
                         )
-                        Text(
-                            text = "最近 ${uiState.allWeights.takeLast(14).size} 次",
-                            fontSize = 12.sp,
-                            color = QingLvColors.InkMuted
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TrendRange.entries.forEach { range ->
+                                val active = range == selectedRange
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (active) QingLvColors.VioletPrimary else QingLvColors.Background)
+                                        .clickable { selectedRange = range }
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = range.label,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (active) Color.White else QingLvColors.InkMuted
+                                    )
+                                }
+                            }
+                        }
                     }
                     Spacer(modifier = Modifier.height(16.dp))
                     WeightTrendChart(
-                        entries = uiState.allWeights.takeLast(14),
+                        entries = filteredWeights,
+                        unit = unit,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(180.dp)
@@ -326,9 +389,10 @@ fun TrendsScreen(
                     icon = Icons.Rounded.MonitorWeight,
                     iconBg = QingLvColors.VioletSoft,
                     iconTint = QingLvColors.VioletPrimary,
-                    title = "${String.format("%.1f", entry.weightKg)} kg",
+                    title = WeightConverter.formatWithUnit(entry.weightKg, unit),
                     subtitle = "${entry.date} · ${entry.note.ifBlank { "日常称重" }}",
-                    onDelete = { onDeleteWeight(entry.id) }
+                    onClick = { onEditWeight(entry) },
+                    onDelete = { onDeleteWeight(entry) }
                 )
             }
         }
@@ -338,12 +402,13 @@ fun TrendsScreen(
 @Composable
 private fun WeightTrendChart(
     entries: List<WeightEntry>,
+    unit: WeightUnit,
     modifier: Modifier = Modifier
 ) {
     if (entries.size < 2) {
         Box(modifier = modifier, contentAlignment = Alignment.Center) {
             Text(
-                text = "记录 2 次以上体重后将自动绘制趋势曲线",
+                text = "该时间段内记录 2 次以上体重后将自动绘制趋势曲线",
                 fontSize = 13.sp,
                 color = QingLvColors.InkMuted
             )
@@ -351,8 +416,10 @@ private fun WeightTrendChart(
         return
     }
 
-    val minW = (entries.minOf { it.weightKg } - 0.8f)
-    val maxW = (entries.maxOf { it.weightKg } + 0.8f)
+    val values = entries.map { WeightConverter.kgToDisplay(it.weightKg, unit) }
+    val padMargin = if (unit == WeightUnit.JIN) 1.2f else 0.8f
+    val minW = values.min() - padMargin
+    val maxW = values.max() + padMargin
     val span = (maxW - minW).coerceAtLeast(1f)
 
     Column(modifier = modifier) {
@@ -368,7 +435,6 @@ private fun WeightTrendChart(
                 val chartW = size.width - padH * 2
                 val chartH = size.height - padTop - padBottom
 
-                // Horizontal guide lines
                 repeat(3) { i ->
                     val y = padTop + chartH * (i / 2f)
                     drawLine(
@@ -379,14 +445,13 @@ private fun WeightTrendChart(
                     )
                 }
 
-                val points = entries.mapIndexed { idx, entry ->
-                    val x = padH + chartW * (idx.toFloat() / (entries.size - 1))
-                    val ratio = (entry.weightKg - minW) / span
+                val points = values.mapIndexed { idx, value ->
+                    val x = padH + chartW * (idx.toFloat() / (values.size - 1))
+                    val ratio = (value - minW) / span
                     val y = padTop + chartH * (1f - ratio)
                     Offset(x, y)
                 }
 
-                // Soft gradient area under curve
                 val fillPath = Path().apply {
                     moveTo(points.first().x, padTop + chartH)
                     lineTo(points.first().x, points.first().y)
@@ -411,7 +476,6 @@ private fun WeightTrendChart(
                     )
                 )
 
-                // Smooth bezier line
                 val linePath = Path().apply {
                     moveTo(points.first().x, points.first().y)
                     for (i in 0 until points.lastIndex) {
@@ -431,7 +495,6 @@ private fun WeightTrendChart(
                     )
                 )
 
-                // Points
                 points.forEachIndexed { idx, pt ->
                     val isLast = idx == points.lastIndex
                     drawCircle(
@@ -459,7 +522,7 @@ private fun WeightTrendChart(
                 color = QingLvColors.InkMuted
             )
             Text(
-                text = "最低 ${String.format("%.1f", entries.minOf { it.weightKg })} kg · 最高 ${String.format("%.1f", entries.maxOf { it.weightKg })} kg",
+                text = "最低 ${WeightConverter.formatWithUnit(entries.minOf { it.weightKg }, unit)} · 最高 ${WeightConverter.formatWithUnit(entries.maxOf { it.weightKg }, unit)}",
                 fontSize = 11.sp,
                 color = QingLvColors.InkMuted
             )

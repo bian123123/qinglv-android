@@ -18,9 +18,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -31,12 +31,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,27 +43,26 @@ import androidx.compose.ui.unit.sp
 import com.qinglv.health.data.HealthPresets
 import com.qinglv.health.data.PresetWorkout
 import com.qinglv.health.data.WorkoutCategory
+import com.qinglv.health.data.WorkoutEntry
 import com.qinglv.health.ui.HealthUiState
 import com.qinglv.health.ui.theme.QingLvColors
-import kotlinx.coroutines.delay
+import java.util.Locale
 
 @Composable
 fun WorkoutScreen(
     uiState: HealthUiState,
     onAddCustomWorkout: () -> Unit,
+    onSelectTimerPreset: (PresetWorkout) -> Unit,
+    onToggleTimer: () -> Unit,
+    onFinishTimer: () -> Unit,
+    onResetTimer: () -> Unit,
     onQuickLogWorkout: (String, WorkoutCategory, Int, Int, String) -> Unit,
-    onDeleteWorkout: (Long) -> Unit
+    onEditWorkout: (WorkoutEntry) -> Unit,
+    onDeleteWorkout: (WorkoutEntry) -> Unit
 ) {
-    var activePreset by remember { mutableStateOf(HealthPresets.workouts.first()) }
-    var elapsedSeconds by remember { mutableIntStateOf(0) }
-    var isRunning by remember { mutableStateOf(false) }
-
-    LaunchedEffect(isRunning) {
-        while (isRunning) {
-            delay(1000L)
-            elapsedSeconds += 1
-        }
-    }
+    val activePreset = uiState.activeTimerPreset
+    val elapsedSeconds = uiState.timerElapsedSeconds
+    val isRunning = uiState.timerIsRunning
 
     LazyColumn(
         modifier = Modifier
@@ -127,11 +120,11 @@ fun WorkoutScreen(
             }
         }
 
-        // Live Workout Timer Hero Card
+        // Background-safe Live Workout Timer Hero Card
         item {
             val mins = elapsedSeconds / 60
             val secs = elapsedSeconds % 60
-            val timeFormatted = String.format("%02d:%02d", mins, secs)
+            val timeFormatted = String.format(Locale.US, "%02d:%02d", mins, secs)
 
             Box(
                 modifier = Modifier
@@ -145,17 +138,30 @@ fun WorkoutScreen(
                     .padding(22.dp)
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color.White.copy(alpha = 0.14f))
-                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "跟练计时 · ${activePreset.category.label}",
-                            fontSize = 12.sp,
-                            color = Color.White
-                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = "跟练计时 · ${activePreset.category.label}",
+                                fontSize = 12.sp,
+                                color = Color.White
+                            )
+                        }
+                        if (isRunning) {
+                            Text(
+                                text = "切后台不中断",
+                                fontSize = 11.sp,
+                                color = QingLvColors.LimeAccent
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
@@ -179,7 +185,7 @@ fun WorkoutScreen(
                         color = QingLvColors.LimeAccent
                     )
                     Text(
-                        text = "今日已累计运动 ${uiState.totalExerciseMinutes} 分钟 · 消耗 ${uiState.totalCaloriesBurned} kcal",
+                        text = "当日已累计运动 ${uiState.totalExerciseMinutes} 分钟 · 消耗 ${uiState.totalCaloriesBurned} kcal",
                         fontSize = 12.sp,
                         color = QingLvColors.HeroSubtext
                     )
@@ -190,7 +196,7 @@ fun WorkoutScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Button(
-                            onClick = { isRunning = !isRunning },
+                            onClick = onToggleTimer,
                             shape = RoundedCornerShape(24.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = QingLvColors.LimeAccent,
@@ -214,19 +220,7 @@ fun WorkoutScreen(
 
                         if (elapsedSeconds > 0) {
                             OutlinedButton(
-                                onClick = {
-                                    isRunning = false
-                                    val loggedMins = (elapsedSeconds / 60).coerceAtLeast(1)
-                                    val kcal = loggedMins * activePreset.category.kcalPerMin
-                                    onQuickLogWorkout(
-                                        activePreset.title,
-                                        activePreset.category,
-                                        loggedMins,
-                                        kcal,
-                                        "计时跟练完成"
-                                    )
-                                    elapsedSeconds = 0
-                                },
+                                onClick = onFinishTimer,
                                 shape = RoundedCornerShape(24.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
                                 modifier = Modifier.height(48.dp)
@@ -241,10 +235,7 @@ fun WorkoutScreen(
                             }
 
                             OutlinedButton(
-                                onClick = {
-                                    isRunning = false
-                                    elapsedSeconds = 0
-                                },
+                                onClick = onResetTimer,
                                 shape = RoundedCornerShape(24.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = QingLvColors.HeroSubtext),
                                 modifier = Modifier.height(48.dp)
@@ -261,7 +252,6 @@ fun WorkoutScreen(
             }
         }
 
-        // Preset Workouts Section
         item {
             Text(
                 text = "推荐训练动作",
@@ -276,11 +266,7 @@ fun WorkoutScreen(
             PresetWorkoutCard(
                 preset = preset,
                 isSelected = preset == activePreset,
-                onSelectForTimer = {
-                    activePreset = preset
-                    isRunning = false
-                    elapsedSeconds = 0
-                },
+                onSelectForTimer = { onSelectTimerPreset(preset) },
                 onQuickLog = {
                     onQuickLogWorkout(
                         preset.title,
@@ -296,7 +282,7 @@ fun WorkoutScreen(
         if (uiState.dayWorkouts.isNotEmpty()) {
             item {
                 Text(
-                    text = "今日已完成运动",
+                    text = "当日已完成运动",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = QingLvColors.InkPrimary,
@@ -305,12 +291,13 @@ fun WorkoutScreen(
             }
             items(uiState.dayWorkouts, key = { "wk_${it.id}" }) { workout ->
                 RecordItemCard(
-                    icon = Icons.Rounded.DirectionsRun,
+                    icon = Icons.AutoMirrored.Rounded.DirectionsRun,
                     iconBg = QingLvColors.MintSoft,
                     iconTint = QingLvColors.MintInk,
                     title = workout.title,
                     subtitle = "${workout.category.label} · ${workout.durationMinutes} 分钟 · 消耗 ${workout.caloriesBurned} kcal",
-                    onDelete = { onDeleteWorkout(workout.id) }
+                    onClick = { onEditWorkout(workout) },
+                    onDelete = { onDeleteWorkout(workout) }
                 )
             }
         }
@@ -346,7 +333,7 @@ private fun PresetWorkoutCard(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.DirectionsRun,
+                    imageVector = Icons.AutoMirrored.Rounded.DirectionsRun,
                     contentDescription = null,
                     tint = if (isSelected) Color.White else QingLvColors.MintInk,
                     modifier = Modifier.size(24.dp)

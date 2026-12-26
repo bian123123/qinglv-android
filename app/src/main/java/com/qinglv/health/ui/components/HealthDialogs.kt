@@ -1,5 +1,6 @@
 package com.qinglv.health.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,21 +15,29 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DirectionsRun
+import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.MonitorWeight
 import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -47,18 +56,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.qinglv.health.data.MealEntry
 import com.qinglv.health.data.MealType
 import com.qinglv.health.data.UserGoals
+import com.qinglv.health.data.WeightConverter
+import com.qinglv.health.data.WeightEntry
+import com.qinglv.health.data.WeightUnit
 import com.qinglv.health.data.WorkoutCategory
+import com.qinglv.health.data.WorkoutEntry
 import com.qinglv.health.ui.theme.QingLvColors
+import java.util.Locale
 
-enum class ActiveSheet {
-    NONE,
-    QUICK_HUB,
-    ADD_WEIGHT,
-    ADD_WORKOUT,
-    ADD_MEAL,
-    GOALS_SETTINGS
+sealed interface ActiveSheet {
+    data object None : ActiveSheet
+    data object QuickHub : ActiveSheet
+    data class WeightEditor(val editing: WeightEntry? = null) : ActiveSheet
+    data class WorkoutEditor(val editing: WorkoutEntry? = null) : ActiveSheet
+    data class MealEditor(val editing: MealEntry? = null) : ActiveSheet
+    data object GoalsSettings : ActiveSheet
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -103,7 +118,7 @@ fun QuickAddHubSheet(
                 QuickActionTile(
                     modifier = Modifier.weight(1f),
                     title = "记录体重",
-                    subtitle = "追踪体态趋势",
+                    subtitle = "微调步进 · 快速打卡",
                     icon = Icons.Rounded.MonitorWeight,
                     bgColor = QingLvColors.VioletSoft,
                     iconTint = QingLvColors.VioletPrimary,
@@ -112,8 +127,8 @@ fun QuickAddHubSheet(
                 QuickActionTile(
                     modifier = Modifier.weight(1f),
                     title = "记录运动",
-                    subtitle = "时长与消耗",
-                    icon = Icons.Rounded.DirectionsRun,
+                    subtitle = "时长与热量消耗",
+                    icon = Icons.AutoMirrored.Rounded.DirectionsRun,
                     bgColor = QingLvColors.MintSoft,
                     iconTint = QingLvColors.MintInk,
                     onClick = onSelectWorkout
@@ -127,7 +142,7 @@ fun QuickAddHubSheet(
                 QuickActionTile(
                     modifier = Modifier.weight(1f),
                     title = "记录饮食",
-                    subtitle = "热量与营养",
+                    subtitle = "快捷热量档位",
                     icon = Icons.Rounded.Restaurant,
                     bgColor = QingLvColors.PeachSoft,
                     iconTint = QingLvColors.PeachInk,
@@ -200,14 +215,29 @@ private fun QuickActionTile(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddWeightSheet(
-    initialWeight: Float?,
+    editing: WeightEntry?,
+    initialWeightKg: Float?,
+    weightUnit: WeightUnit,
+    onToggleUnit: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (Float, String) -> Unit
 ) {
-    var weightText by remember {
-        mutableStateOf(initialWeight?.let { String.format("%.1f", it) } ?: "62.0")
+    val seedKg = editing?.weightKg ?: initialWeightKg ?: 60.0f
+    var activeUnit by remember(weightUnit) { mutableStateOf(weightUnit) }
+    var weightText by remember(editing, weightUnit) {
+        mutableStateOf(WeightConverter.formatValue(seedKg, weightUnit))
     }
-    var noteText by remember { mutableStateOf("晨起空腹称重") }
+    var noteText by remember(editing) {
+        mutableStateOf(editing?.note ?: "晨起空腹称重")
+    }
+
+    fun stepBy(deltaDisplay: Float) {
+        val current = weightText.toFloatOrNull() ?: WeightConverter.kgToDisplay(seedKg, activeUnit)
+        val minVal = if (activeUnit == WeightUnit.JIN) 40f else 20f
+        val maxVal = if (activeUnit == WeightUnit.JIN) 600f else 300f
+        val updated = (current + deltaDisplay).coerceIn(minVal, maxVal)
+        weightText = String.format(Locale.US, "%.1f", updated)
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -221,18 +251,78 @@ fun AddWeightSheet(
                 .padding(horizontal = 24.dp, vertical = 8.dp)
                 .padding(bottom = 28.dp)
         ) {
-            Text(
-                text = "记录体重",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = QingLvColors.InkPrimary
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (editing != null) "编辑体重记录" else "记录体重",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = QingLvColors.InkPrimary
+                )
+
+                // Quick unit toggle pill
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(QingLvColors.VioletSoft)
+                        .clickable {
+                            val currentVal = weightText.toFloatOrNull()
+                            val nextUnit = if (activeUnit == WeightUnit.KG) WeightUnit.JIN else WeightUnit.KG
+                            if (currentVal != null) {
+                                val asKg = WeightConverter.displayToKg(currentVal, activeUnit)
+                                weightText = WeightConverter.formatValue(asKg, nextUnit)
+                            }
+                            activeUnit = nextUnit
+                            onToggleUnit()
+                        }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "当前：${activeUnit.symbol} · 点切换",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = QingLvColors.VioletPrimary
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.height(16.dp))
+
+            // Quick stepper row (-0.5 / -0.1 / +0.1 / +0.5)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(-0.5f, -0.1f, 0.1f, 0.5f).forEach { delta ->
+                    val label = if (delta > 0) "+${delta}" else "$delta"
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(QingLvColors.Background)
+                            .clickable { stepBy(delta) }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (delta > 0) QingLvColors.VioletPrimary else QingLvColors.InkSecondary
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
 
             OutlinedTextField(
                 value = weightText,
                 onValueChange = { weightText = it },
-                label = { Text("体重 (kg)") },
+                label = { Text("体重 (${activeUnit.symbol})") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 shape = RoundedCornerShape(16.dp),
@@ -251,15 +341,16 @@ fun AddWeightSheet(
             )
             Spacer(modifier = Modifier.height(20.dp))
 
-            val parsedWeight = weightText.toFloatOrNull()
-            val isValid = parsedWeight != null && parsedWeight in 20f..300f
+            val parsedDisplay = weightText.toFloatOrNull()
+            val parsedKg = parsedDisplay?.let { WeightConverter.displayToKg(it, activeUnit) }
+            val isValid = parsedKg != null && parsedKg in 20f..300f
 
             PrimaryLimeButton(
-                text = "保存体重记录",
+                text = if (editing != null) "保存修改" else "保存体重记录",
                 enabled = isValid,
                 onClick = {
-                    if (parsedWeight != null) {
-                        onSave(parsedWeight, noteText)
+                    if (parsedKg != null) {
+                        onSave(parsedKg, noteText)
                         onDismiss()
                     }
                 }
@@ -271,14 +362,15 @@ fun AddWeightSheet(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddWorkoutSheet(
+    editing: WorkoutEntry?,
     onDismiss: () -> Unit,
     onSave: (String, WorkoutCategory, Int, Int, String) -> Unit
 ) {
-    var title by remember { mutableStateOf("户外轻松慢跑") }
-    var category by remember { mutableStateOf(WorkoutCategory.CARDIO) }
-    var minutesText by remember { mutableStateOf("30") }
-    var caloriesText by remember { mutableStateOf("270") }
-    var note by remember { mutableStateOf("") }
+    var title by remember(editing) { mutableStateOf(editing?.title ?: "户外轻松慢跑") }
+    var category by remember(editing) { mutableStateOf(editing?.category ?: WorkoutCategory.CARDIO) }
+    var minutesText by remember(editing) { mutableStateOf((editing?.durationMinutes ?: 30).toString()) }
+    var caloriesText by remember(editing) { mutableStateOf((editing?.caloriesBurned ?: 270).toString()) }
+    var note by remember(editing) { mutableStateOf(editing?.note ?: "") }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -293,7 +385,7 @@ fun AddWorkoutSheet(
                 .padding(bottom = 28.dp)
         ) {
             Text(
-                text = "记录运动",
+                text = if (editing != null) "编辑运动记录" else "记录运动",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = QingLvColors.InkPrimary
@@ -377,7 +469,7 @@ fun AddWorkoutSheet(
             val mins = minutesText.toIntOrNull() ?: 0
             val kcal = caloriesText.toIntOrNull() ?: 0
             PrimaryLimeButton(
-                text = "保存运动记录",
+                text = if (editing != null) "保存修改" else "保存运动记录",
                 enabled = title.isNotBlank() && mins > 0,
                 onClick = {
                     onSave(title, category, mins, kcal, note)
@@ -391,16 +483,20 @@ fun AddWorkoutSheet(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddMealSheet(
+    editing: MealEntry?,
     initialMealType: MealType = MealType.LUNCH,
     onDismiss: () -> Unit,
     onSave: (MealType, String, Int, Int, Int, Int) -> Unit
 ) {
-    var mealType by remember { mutableStateOf(initialMealType) }
-    var name by remember { mutableStateOf("") }
-    var caloriesText by remember { mutableStateOf("420") }
-    var proteinText by remember { mutableStateOf("24") }
-    var carbsText by remember { mutableStateOf("45") }
-    var fatText by remember { mutableStateOf("12") }
+    var mealType by remember(editing) { mutableStateOf(editing?.mealType ?: initialMealType) }
+    var name by remember(editing) { mutableStateOf(editing?.name ?: "") }
+    var caloriesText by remember(editing) { mutableStateOf((editing?.calories ?: 450).toString()) }
+    var showMacros by remember(editing) {
+        mutableStateOf(editing != null && (editing.proteinG > 0 || editing.carbsG > 0 || editing.fatG > 0))
+    }
+    var proteinText by remember(editing) { mutableStateOf(if (editing != null && editing.proteinG > 0) editing.proteinG.toString() else "") }
+    var carbsText by remember(editing) { mutableStateOf(if (editing != null && editing.carbsG > 0) editing.carbsG.toString() else "") }
+    var fatText by remember(editing) { mutableStateOf(if (editing != null && editing.fatG > 0) editing.fatG.toString() else "") }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -415,7 +511,7 @@ fun AddMealSheet(
                 .padding(bottom = 28.dp)
         ) {
             Text(
-                text = "记录饮食",
+                text = if (editing != null) "编辑饮食记录" else "记录饮食",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = QingLvColors.InkPrimary
@@ -442,13 +538,40 @@ fun AddMealSheet(
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("食物名称（如：鸡胸肉沙拉）") },
+                label = { Text("食物名称（如：鸡胸肉沙拉、番茄炒蛋饭）") },
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 colors = textFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(modifier = Modifier.height(12.dp))
+
+            // Quick calorie presets
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf("轻食 300" to 300, "常规 550" to 550, "丰盛 800" to 800).forEach { (label, kcal) ->
+                    val active = caloriesText == kcal.toString()
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (active) QingLvColors.VioletSoft else QingLvColors.Background)
+                            .clickable { caloriesText = kcal.toString() }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (active) QingLvColors.VioletPrimary else QingLvColors.InkSecondary
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
 
             OutlinedTextField(
                 value = caloriesText,
@@ -460,45 +583,74 @@ fun AddMealSheet(
                 colors = textFieldColors(),
                 modifier = Modifier.fillMaxWidth()
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = proteinText,
-                    onValueChange = { proteinText = it },
-                    label = { Text("蛋白(g)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = textFieldColors(),
-                    modifier = Modifier.weight(1f)
+            // Collapsible optional macros section
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { showMacros = !showMacros }
+                    .padding(vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "更多营养素（蛋白 / 碳水 / 脂肪，选填）",
+                    fontSize = 13.sp,
+                    color = QingLvColors.InkSecondary
                 )
-                OutlinedTextField(
-                    value = carbsText,
-                    onValueChange = { carbsText = it },
-                    label = { Text("碳水(g)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = textFieldColors(),
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = fatText,
-                    onValueChange = { fatText = it },
-                    label = { Text("脂肪(g)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = textFieldColors(),
-                    modifier = Modifier.weight(1f)
+                Icon(
+                    imageVector = if (showMacros) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = QingLvColors.InkMuted,
+                    modifier = Modifier.size(20.dp)
                 )
             }
+
+            AnimatedVisibility(visible = showMacros) {
+                Row(
+                    modifier = Modifier.padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = proteinText,
+                        onValueChange = { proteinText = it },
+                        label = { Text("蛋白(g)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = textFieldColors(),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = carbsText,
+                        onValueChange = { carbsText = it },
+                        label = { Text("碳水(g)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = textFieldColors(),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = fatText,
+                        onValueChange = { fatText = it },
+                        label = { Text("脂肪(g)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = textFieldColors(),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.height(20.dp))
 
             val calories = caloriesText.toIntOrNull() ?: 0
             PrimaryLimeButton(
-                text = "保存饮食记录",
+                text = if (editing != null) "保存修改" else "保存饮食记录",
                 enabled = name.isNotBlank() && calories > 0,
                 onClick = {
                     onSave(
@@ -521,10 +673,15 @@ fun AddMealSheet(
 fun GoalsSettingsSheet(
     currentGoals: UserGoals,
     onDismiss: () -> Unit,
-    onSave: (UserGoals) -> Unit
+    onSave: (UserGoals) -> Unit,
+    onExportBackup: () -> Unit,
+    onImportBackup: () -> Unit
 ) {
-    var heightText by remember { mutableStateOf(String.format("%.0f", currentGoals.heightCm)) }
-    var targetWeightText by remember { mutableStateOf(String.format("%.1f", currentGoals.targetWeightKg)) }
+    var selectedUnit by remember { mutableStateOf(currentGoals.weightUnit) }
+    var heightText by remember { mutableStateOf(String.format(Locale.US, "%.0f", currentGoals.heightCm)) }
+    var targetWeightText by remember {
+        mutableStateOf(WeightConverter.formatValue(currentGoals.targetWeightKg, currentGoals.weightUnit))
+    }
     var calorieText by remember { mutableStateOf(currentGoals.dailyCalorieTarget.toString()) }
     var exerciseText by remember { mutableStateOf(currentGoals.dailyExerciseMinutesTarget.toString()) }
     var waterText by remember { mutableStateOf(currentGoals.dailyWaterCupsTarget.toString()) }
@@ -539,22 +696,67 @@ fun GoalsSettingsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 8.dp)
                 .padding(bottom = 28.dp)
         ) {
             Text(
-                text = "我的健康目标",
+                text = "目标与偏好设置",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = QingLvColors.InkPrimary
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "自定义专属于你的每日健康节奏",
+                text = "自定义每日目标、体重单位与本地备份",
                 fontSize = 13.sp,
                 color = QingLvColors.InkMuted
             )
             Spacer(modifier = Modifier.height(16.dp))
+
+            // Global Weight Unit Switcher
+            Text(
+                text = "全局体重单位",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = QingLvColors.InkPrimary
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                WeightUnit.entries.forEach { unit ->
+                    val selected = unit == selectedUnit
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (selected) QingLvColors.VioletPrimary else QingLvColors.Background)
+                            .clickable {
+                                if (unit != selectedUnit) {
+                                    val currentVal = targetWeightText.toFloatOrNull()
+                                    if (currentVal != null) {
+                                        val asKg = WeightConverter.displayToKg(currentVal, selectedUnit)
+                                        targetWeightText = WeightConverter.formatValue(asKg, unit)
+                                    }
+                                    selectedUnit = unit
+                                }
+                            }
+                            .padding(vertical = 11.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = unit.label,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (selected) Color.White else QingLvColors.InkSecondary
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -570,7 +772,7 @@ fun GoalsSettingsSheet(
                 OutlinedTextField(
                     value = targetWeightText,
                     onValueChange = { targetWeightText = it },
-                    label = { Text("目标体重 (kg)") },
+                    label = { Text("目标体重 (${selectedUnit.symbol})") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     shape = RoundedCornerShape(16.dp),
@@ -625,30 +827,89 @@ fun GoalsSettingsSheet(
                     modifier = Modifier.weight(1f)
                 )
             }
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             PrimaryLimeButton(
-                text = "保存目标设置",
+                text = "保存设置",
                 enabled = true,
                 onClick = {
+                    val targetDisplay = targetWeightText.toFloatOrNull()
+                    val targetKg = targetDisplay?.let { WeightConverter.displayToKg(it, selectedUnit) }
+                        ?.coerceIn(30f, 200f)
+                        ?: currentGoals.targetWeightKg
+
                     onSave(
                         UserGoals(
                             heightCm = heightText.toFloatOrNull()?.coerceIn(100f, 250f)
                                 ?: currentGoals.heightCm,
-                            targetWeightKg = targetWeightText.toFloatOrNull()?.coerceIn(30f, 200f)
-                                ?: currentGoals.targetWeightKg,
+                            targetWeightKg = targetKg,
                             dailyCalorieTarget = calorieText.toIntOrNull()?.coerceIn(800, 5000)
                                 ?: currentGoals.dailyCalorieTarget,
                             dailyExerciseMinutesTarget = exerciseText.toIntOrNull()?.coerceIn(5, 300)
                                 ?: currentGoals.dailyExerciseMinutesTarget,
                             dailyWaterCupsTarget = waterText.toIntOrNull()?.coerceIn(1, 20)
                                 ?: currentGoals.dailyWaterCupsTarget,
-                            badgeChar = badgeChar.ifBlank { "律" }
+                            badgeChar = badgeChar.ifBlank { "律" },
+                            weightUnit = selectedUnit
                         )
                     )
                     onDismiss()
                 }
             )
+
+            Spacer(modifier = Modifier.height(20.dp))
+            HorizontalDivider(color = QingLvColors.DividerLight)
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Text(
+                text = "本地数据备份与恢复",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = QingLvColors.InkPrimary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "离线 JSON 文件，换机或重装前可随时导出保存",
+                fontSize = 12.sp,
+                color = QingLvColors.InkMuted
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onExportBackup,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Upload,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("导出备份", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(
+                    onClick = onImportBackup,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("恢复数据", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
     }
 }

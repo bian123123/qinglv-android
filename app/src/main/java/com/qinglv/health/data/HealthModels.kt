@@ -1,5 +1,32 @@
 package com.qinglv.health.data
 
+import java.util.Locale
+
+enum class WeightUnit(val symbol: String, val label: String) {
+    KG("kg", "千克 (kg)"),
+    JIN("斤", "斤")
+}
+
+object WeightConverter {
+    fun kgToDisplay(kg: Float, unit: WeightUnit): Float =
+        if (unit == WeightUnit.JIN) kg * 2f else kg
+
+    fun displayToKg(displayValue: Float, unit: WeightUnit): Float =
+        if (unit == WeightUnit.JIN) displayValue / 2f else displayValue
+
+    fun formatValue(kg: Float, unit: WeightUnit): String =
+        String.format(Locale.US, "%.1f", kgToDisplay(kg, unit))
+
+    fun formatWithUnit(kg: Float, unit: WeightUnit): String =
+        "${formatValue(kg, unit)} ${unit.symbol}"
+}
+
+enum class TrendRange(val label: String, val days: Int?) {
+    DAYS_7("7天", 7),
+    DAYS_30("30天", 30),
+    ALL("全部", null)
+}
+
 enum class WorkoutCategory(val label: String, val kcalPerMin: Int) {
     CARDIO("有氧燃脂", 9),
     STRENGTH("力量塑形", 6),
@@ -51,7 +78,8 @@ data class UserGoals(
     val dailyCalorieTarget: Int = 1800,
     val dailyExerciseMinutesTarget: Int = 30,
     val dailyWaterCupsTarget: Int = 8,
-    val badgeChar: String = "律"
+    val badgeChar: String = "律",
+    val weightUnit: WeightUnit = WeightUnit.KG
 )
 
 data class PresetWorkout(
