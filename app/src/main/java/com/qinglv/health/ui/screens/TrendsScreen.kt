@@ -4,6 +4,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,19 +28,27 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,6 +56,7 @@ import com.qinglv.health.data.TrendRange
 import com.qinglv.health.data.WeightConverter
 import com.qinglv.health.data.WeightEntry
 import com.qinglv.health.data.WeightUnit
+import com.qinglv.health.data.WeeklyDaySummary
 import com.qinglv.health.ui.HealthUiState
 import com.qinglv.health.ui.components.CleanCard
 import com.qinglv.health.ui.components.bounceClickable
@@ -54,6 +65,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 fun TrendsScreen(
@@ -64,6 +76,7 @@ fun TrendsScreen(
     onDeleteWeight: (WeightEntry) -> Unit
 ) {
     var selectedRange by remember { mutableStateOf(TrendRange.DAYS_30) }
+    var weeklyChartMode by remember { mutableIntStateOf(0) } // 0 = 热量摄入, 1 = 运动分钟
     val unit = uiState.weightUnit
 
     val latestWeightKg = uiState.latestWeightKg
@@ -87,6 +100,17 @@ fun TrendsScreen(
                 .format(DateTimeFormatter.ISO_LOCAL_DATE)
             uiState.allWeights.filter { it.date >= cutoff }
         }
+    }
+
+    val weekCaloriesLogged = uiState.weeklySummaries.filter { it.caloriesIn > 0 }
+    val avgWeekCalories = if (weekCaloriesLogged.isNotEmpty()) {
+        weekCaloriesLogged.sumOf { it.caloriesIn } / weekCaloriesLogged.size
+    } else 0
+    val weekTotalMinutes = uiState.weeklySummaries.sumOf { it.exerciseMinutes }
+    val weekWeightDeltaKg = remember(uiState.allWeights) {
+        val cutoff = LocalDate.now().minusDays(6).format(DateTimeFormatter.ISO_LOCAL_DATE)
+        val recent = uiState.allWeights.filter { it.date >= cutoff }
+        if (recent.size >= 2) recent.last().weightKg - recent.first().weightKg else null
     }
 
     LazyColumn(
@@ -161,6 +185,7 @@ fun TrendsScreen(
             }
         }
 
+        // Latest Weight + BMI Hero Card
         item {
             Box(
                 modifier = Modifier
@@ -203,9 +228,12 @@ fun TrendsScreen(
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
                             text = latestWeightKg?.let { WeightConverter.formatValue(it, unit) } ?: "--",
-                            fontSize = 42.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            style = TextStyle(
+                                fontSize = 42.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                fontFeatureSettings = "tnum"
+                            )
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
@@ -233,6 +261,7 @@ fun TrendsScreen(
             }
         }
 
+        // Interactive Scrubbable Weight Trend Line Chart + Target Reference Line
         item {
             CleanCard(
                 cornerRadius = 24.dp,
@@ -258,7 +287,7 @@ fun TrendsScreen(
                             TrendRange.entries.forEach { range ->
                                 val active = range == selectedRange
                                 val chipBg by animateColorAsState(
-                                    targetValue = if (active) QingLvColors.VioletPrimary else QingLvColors.Background,
+                                    targetValue = if (active) QingLvColors.VioletPrimary else QingLvColors.InputSurface,
                                     animationSpec = tween(200),
                                     label = "rangeBg"
                                 )
@@ -284,18 +313,98 @@ fun TrendsScreen(
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(16.dp))
-                    WeightTrendChart(
+                    Spacer(modifier = Modifier.height(12.dp))
+                    InteractiveWeightTrendChart(
                         entries = filteredWeights,
+                        targetWeightKg = targetWeightKg,
                         unit = unit,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(180.dp)
+                            .height(210.dp)
                     )
                 }
             }
         }
 
+        // Weekly Insights + Dual Bar Chart Card
+        item {
+            CleanCard(
+                cornerRadius = 24.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "近 7 天周报",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = QingLvColors.InkPrimary
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("热量" to 0, "运动" to 1).forEach { (label, idx) ->
+                                val active = weeklyChartMode == idx
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (active) QingLvColors.VioletPrimary else QingLvColors.InputSurface)
+                                        .bounceClickable(pressedScale = 0.92f) { weeklyChartMode = idx }
+                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = label,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (active) Color.White else QingLvColors.InkMuted
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Weekly mini KPI strip
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(QingLvColors.InputSurface)
+                            .padding(vertical = 10.dp, horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        val deltaStr = when {
+                            weekWeightDeltaKg == null -> "--"
+                            weekWeightDeltaKg > 0.05f -> "+${WeightConverter.formatValue(weekWeightDeltaKg, unit)}"
+                            weekWeightDeltaKg < -0.05f -> "-${WeightConverter.formatValue(-weekWeightDeltaKg, unit)}"
+                            else -> "0.0"
+                        }
+                        WeeklyMiniStat("本周变化(${unit.symbol})", deltaStr)
+                        WeeklyMiniStat("日均摄入", if (avgWeekCalories > 0) "$avgWeekCalories" else "--")
+                        WeeklyMiniStat("本周运动(分)", "$weekTotalMinutes")
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+                    WeeklyBarChart(
+                        summaries = uiState.weeklySummaries,
+                        isExerciseMode = weeklyChartMode == 1,
+                        targetValue = if (weeklyChartMode == 1) uiState.goals.dailyExerciseMinutesTarget else uiState.goals.dailyCalorieTarget,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(132.dp)
+                    )
+                }
+            }
+        }
+
+        // Cumulative Overview Card
         item {
             val totalMinutes = uiState.allWorkouts.sumOf { it.durationMinutes }
             val totalBurned = uiState.allWorkouts.sumOf { it.caloriesBurned }
@@ -312,27 +421,36 @@ fun TrendsScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = "${uiState.totalLoggedDays}",
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = QingLvColors.InkPrimary
+                            style = TextStyle(
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = QingLvColors.InkPrimary,
+                                fontFeatureSettings = "tnum"
+                            )
                         )
                         Text("累计打卡天数", fontSize = 12.sp, color = QingLvColors.InkMuted)
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = "$totalMinutes",
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = QingLvColors.InkPrimary
+                            style = TextStyle(
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = QingLvColors.InkPrimary,
+                                fontFeatureSettings = "tnum"
+                            )
                         )
                         Text("累计运动分钟", fontSize = 12.sp, color = QingLvColors.InkMuted)
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = "$totalBurned",
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = QingLvColors.InkPrimary
+                            style = TextStyle(
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = QingLvColors.InkPrimary,
+                                fontFeatureSettings = "tnum"
+                            )
                         )
                         Text("累计消耗千卡", fontSize = 12.sp, color = QingLvColors.InkMuted)
                     }
@@ -380,6 +498,7 @@ fun TrendsScreen(
         } else {
             items(uiState.allWeights.reversed(), key = { "hist_${it.id}" }) { entry ->
                 RecordItemCard(
+                    modifier = Modifier.animateItem(),
                     icon = Icons.Rounded.MonitorWeight,
                     iconBg = QingLvColors.VioletSoft,
                     iconTint = QingLvColors.VioletPrimary,
@@ -394,8 +513,26 @@ fun TrendsScreen(
 }
 
 @Composable
-private fun WeightTrendChart(
+private fun WeeklyMiniStat(label: String, value: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = value,
+            style = TextStyle(
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = QingLvColors.InkPrimary,
+                fontFeatureSettings = "tnum"
+            )
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(text = label, fontSize = 11.sp, color = QingLvColors.InkMuted)
+    }
+}
+
+@Composable
+private fun InteractiveWeightTrendChart(
     entries: List<WeightEntry>,
+    targetWeightKg: Float,
     unit: WeightUnit,
     modifier: Modifier = Modifier
 ) {
@@ -410,21 +547,95 @@ private fun WeightTrendChart(
         return
     }
 
+    val haptics = LocalHapticFeedback.current
+    var scrubbedIndex by remember(entries) { mutableStateOf<Int?>(null) }
+
     val values = entries.map { WeightConverter.kgToDisplay(it.weightKg, unit) }
-    val padMargin = if (unit == WeightUnit.JIN) 1.2f else 0.8f
-    val minW = values.min() - padMargin
-    val maxW = values.max() + padMargin
+    val targetDisplay = WeightConverter.kgToDisplay(targetWeightKg, unit)
+    val padMargin = if (unit == WeightUnit.JIN) 1.4f else 0.8f
+    val minW = minOf(values.min(), targetDisplay) - padMargin
+    val maxW = maxOf(values.max(), targetDisplay) + padMargin
     val span = (maxW - minW).coerceAtLeast(1f)
 
+    val dividerColor = QingLvColors.DividerLight
+    val lineColor = QingLvColors.VioletPrimary
+    val targetColor = QingLvColors.MintInk
+    val activeNodeColor = QingLvColors.PlumHeroStart
+
+    val focusedEntry = scrubbedIndex?.let { entries.getOrNull(it) }
+
     Column(modifier = modifier) {
+        // Tooltip or hint row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (focusedEntry != null) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(QingLvColors.VioletSoft)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "${focusedEntry.date}  ·  ${WeightConverter.formatWithUnit(focusedEntry.weightKg, unit)}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = QingLvColors.VioletPrimary
+                    )
+                }
+            } else {
+                Text(
+                    text = "按住曲线左右滑动查看每日数值",
+                    fontSize = 11.sp,
+                    color = QingLvColors.InkMuted
+                )
+            }
+            Text(
+                text = "目标 ${WeightConverter.formatWithUnit(targetWeightKg, unit)}",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = QingLvColors.MintInk
+            )
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
+                .pointerInput(entries) {
+                    detectTapGestures { offset ->
+                        val padH = 12.dp.toPx()
+                        val chartW = (size.width - padH * 2).coerceAtLeast(1f)
+                        val ratio = ((offset.x - padH) / chartW).coerceIn(0f, 1f)
+                        val idx = (ratio * (entries.size - 1)).roundToInt().coerceIn(0, entries.lastIndex)
+                        if (scrubbedIndex != idx) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            scrubbedIndex = idx
+                        }
+                    }
+                }
+                .pointerInput(entries) {
+                    detectHorizontalDragGestures(
+                        onHorizontalDrag = { change, _ ->
+                            val padH = 12.dp.toPx()
+                            val chartW = (size.width - padH * 2).coerceAtLeast(1f)
+                            val ratio = ((change.position.x - padH) / chartW).coerceIn(0f, 1f)
+                            val idx = (ratio * (entries.size - 1)).roundToInt().coerceIn(0, entries.lastIndex)
+                            if (scrubbedIndex != idx) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                scrubbedIndex = idx
+                            }
+                        }
+                    )
+                }
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val padTop = 16.dp.toPx()
-                val padBottom = 16.dp.toPx()
+                val padTop = 14.dp.toPx()
+                val padBottom = 14.dp.toPx()
                 val padH = 12.dp.toPx()
                 val chartW = size.width - padH * 2
                 val chartH = size.height - padTop - padBottom
@@ -432,12 +643,23 @@ private fun WeightTrendChart(
                 repeat(3) { i ->
                     val y = padTop + chartH * (i / 2f)
                     drawLine(
-                        color = QingLvColors.DividerLight,
+                        color = dividerColor,
                         start = Offset(padH, y),
                         end = Offset(size.width - padH, y),
                         strokeWidth = 1.dp.toPx()
                     )
                 }
+
+                // Dashed Target Weight Reference Line
+                val targetRatio = ((targetDisplay - minW) / span).coerceIn(0f, 1f)
+                val targetY = padTop + chartH * (1f - targetRatio)
+                drawLine(
+                    color = targetColor.copy(alpha = 0.55f),
+                    start = Offset(padH, targetY),
+                    end = Offset(size.width - padH, targetY),
+                    strokeWidth = 1.5.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
+                )
 
                 val points = values.mapIndexed { idx, value ->
                     val x = padH + chartW * (idx.toFloat() / (values.size - 1))
@@ -462,8 +684,8 @@ private fun WeightTrendChart(
                     path = fillPath,
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            QingLvColors.VioletPrimary.copy(alpha = 0.24f),
-                            QingLvColors.VioletPrimary.copy(alpha = 0.0f)
+                            lineColor.copy(alpha = 0.24f),
+                            lineColor.copy(alpha = 0.0f)
                         ),
                         startY = padTop,
                         endY = padTop + chartH
@@ -481,7 +703,7 @@ private fun WeightTrendChart(
                 }
                 drawPath(
                     path = linePath,
-                    color = QingLvColors.VioletPrimary,
+                    color = lineColor,
                     style = Stroke(
                         width = 3.dp.toPx(),
                         cap = StrokeCap.Round,
@@ -489,16 +711,30 @@ private fun WeightTrendChart(
                     )
                 )
 
+                // Vertical scrub hairline
+                scrubbedIndex?.let { idx ->
+                    val pt = points.getOrNull(idx)
+                    if (pt != null) {
+                        drawLine(
+                            color = lineColor.copy(alpha = 0.4f),
+                            start = Offset(pt.x, padTop),
+                            end = Offset(pt.x, padTop + chartH),
+                            strokeWidth = 1.5.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
+                        )
+                    }
+                }
+
                 points.forEachIndexed { idx, pt ->
-                    val isLast = idx == points.lastIndex
+                    val isHighlighted = idx == (scrubbedIndex ?: points.lastIndex)
                     drawCircle(
                         color = Color.White,
-                        radius = if (isLast) 6.dp.toPx() else 4.5.dp.toPx(),
+                        radius = if (isHighlighted) 7.dp.toPx() else 4.dp.toPx(),
                         center = pt
                     )
                     drawCircle(
-                        color = if (isLast) QingLvColors.PlumHeroStart else QingLvColors.VioletPrimary,
-                        radius = if (isLast) 4.dp.toPx() else 2.8.dp.toPx(),
+                        color = if (isHighlighted) activeNodeColor else lineColor,
+                        radius = if (isHighlighted) 4.5.dp.toPx() else 2.5.dp.toPx(),
                         center = pt
                     )
                 }
@@ -525,6 +761,82 @@ private fun WeightTrendChart(
                 fontSize = 11.sp,
                 color = QingLvColors.InkMuted
             )
+        }
+    }
+}
+
+@Composable
+private fun WeeklyBarChart(
+    summaries: List<WeeklyDaySummary>,
+    isExerciseMode: Boolean,
+    targetValue: Int,
+    modifier: Modifier = Modifier
+) {
+    if (summaries.isEmpty()) return
+    val values = summaries.map { if (isExerciseMode) it.exerciseMinutes else it.caloriesIn }
+    val maxVal = maxOf(values.maxOrNull() ?: 0, targetValue, 1).toFloat()
+
+    val barColor = if (isExerciseMode) QingLvColors.MintInk else QingLvColors.VioletPrimary
+    val trackColor = QingLvColors.InputSurface
+    val guideColor = QingLvColors.DividerLight
+
+    Column(modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val barCount = summaries.size
+                val slotW = size.width / barCount
+                val barW = (slotW * 0.42f).coerceAtMost(24.dp.toPx())
+                val chartH = size.height - 8.dp.toPx()
+
+                // Target line
+                val targetY = chartH * (1f - (targetValue / maxVal).coerceIn(0f, 1f)) + 4.dp.toPx()
+                drawLine(
+                    color = guideColor,
+                    start = Offset(0f, targetY),
+                    end = Offset(size.width, targetY),
+                    strokeWidth = 1.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                )
+
+                summaries.forEachIndexed { idx, _ ->
+                    val left = idx * slotW + (slotW - barW) / 2f
+                    // Track pill
+                    drawRoundRect(
+                        color = trackColor,
+                        topLeft = Offset(left, 4.dp.toPx()),
+                        size = Size(barW, chartH),
+                        cornerRadius = CornerRadius(barW / 2f, barW / 2f)
+                    )
+                    // Filled bar
+                    val v = values[idx]
+                    if (v > 0) {
+                        val h = (chartH * (v / maxVal).coerceIn(0.08f, 1f))
+                        drawRoundRect(
+                            color = barColor,
+                            topLeft = Offset(left, 4.dp.toPx() + chartH - h),
+                            size = Size(barW, h),
+                            cornerRadius = CornerRadius(barW / 2f, barW / 2f)
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceAround
+        ) {
+            summaries.forEach { day ->
+                Text(
+                    text = day.shortLabel,
+                    fontSize = 11.sp,
+                    color = QingLvColors.InkMuted
+                )
+            }
         }
     }
 }

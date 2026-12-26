@@ -67,12 +67,15 @@ class HealthDatabaseHelper(context: Context) :
                 daily_exercise_minutes_target INTEGER NOT NULL,
                 daily_water_cups_target INTEGER NOT NULL,
                 badge_char TEXT NOT NULL,
-                weight_unit TEXT NOT NULL DEFAULT 'KG'
+                weight_unit TEXT NOT NULL DEFAULT 'KG',
+                theme_mode TEXT NOT NULL DEFAULT 'SYSTEM',
+                onboarding_done INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
         )
-
+        createV4Tables(db)
         initDefaultGoals(db)
+        initDefaultReminders(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -88,6 +91,53 @@ class HealthDatabaseHelper(context: Context) :
         if (oldVersion < 3) {
             db.execSQL("ALTER TABLE goals ADD COLUMN weight_unit TEXT NOT NULL DEFAULT 'KG'")
         }
+        if (oldVersion < 4) {
+            db.execSQL("ALTER TABLE goals ADD COLUMN theme_mode TEXT NOT NULL DEFAULT 'SYSTEM'")
+            // Existing users who already used v1.x skip onboarding automatically
+            db.execSQL("ALTER TABLE goals ADD COLUMN onboarding_done INTEGER NOT NULL DEFAULT 1")
+            createV4Tables(db)
+            initDefaultReminders(db)
+        }
+    }
+
+    private fun createV4Tables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS daily_status (
+                date TEXT PRIMARY KEY,
+                body_fat REAL,
+                waist_cm REAL,
+                sleep_hours REAL,
+                mood_tags TEXT NOT NULL DEFAULT '',
+                note TEXT NOT NULL DEFAULT ''
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS favorite_foods (
+                name TEXT PRIMARY KEY,
+                serving_desc TEXT NOT NULL DEFAULT '',
+                meal_type TEXT NOT NULL,
+                calories INTEGER NOT NULL,
+                protein_g INTEGER NOT NULL DEFAULT 0,
+                carbs_g INTEGER NOT NULL DEFAULT 0,
+                fat_g INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS reminders (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                subtitle TEXT NOT NULL,
+                hour INTEGER NOT NULL,
+                minute INTEGER NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent()
+        )
     }
 
     private fun initDefaultGoals(db: SQLiteDatabase) {
@@ -100,11 +150,31 @@ class HealthDatabaseHelper(context: Context) :
             put("daily_water_cups_target", 8)
             put("badge_char", "律")
             put("weight_unit", WeightUnit.KG.name)
+            put("theme_mode", ThemeMode.SYSTEM.name)
+            put("onboarding_done", 0)
         })
+    }
+
+    private fun initDefaultReminders(db: SQLiteDatabase) {
+        HealthPresets.defaultReminders.forEach { r ->
+            db.insertWithOnConflict(
+                "reminders",
+                null,
+                ContentValues().apply {
+                    put("id", r.id)
+                    put("title", r.title)
+                    put("subtitle", r.subtitle)
+                    put("hour", r.hour)
+                    put("minute", r.minute)
+                    put("enabled", if (r.enabled) 1 else 0)
+                },
+                SQLiteDatabase.CONFLICT_IGNORE
+            )
+        }
     }
 
     companion object {
         private const val DATABASE_NAME = "qinglv_health.db"
-        private const val DATABASE_VERSION = 3
+        private const val DATABASE_VERSION = 4
     }
 }

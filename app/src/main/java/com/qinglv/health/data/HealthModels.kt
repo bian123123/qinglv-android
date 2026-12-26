@@ -2,6 +2,12 @@ package com.qinglv.health.data
 
 import java.util.Locale
 
+enum class ThemeMode(val label: String) {
+    SYSTEM("跟随系统"),
+    LIGHT("柔光浅色"),
+    DARK("深暮夜间")
+}
+
 enum class WeightUnit(val symbol: String, val label: String) {
     KG("kg", "千克 (kg)"),
     JIN("斤", "斤")
@@ -72,6 +78,40 @@ data class MealEntry(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+data class DailyStatus(
+    val date: String,
+    val bodyFatPercent: Float? = null,
+    val waistCm: Float? = null,
+    val sleepHours: Float? = null,
+    val moodTags: List<String> = emptyList(),
+    val note: String = ""
+) {
+    val isEmpty: Boolean
+        get() = bodyFatPercent == null && waistCm == null && sleepHours == null && moodTags.isEmpty() && note.isBlank()
+}
+
+data class FavoriteFood(
+    val name: String,
+    val servingDesc: String,
+    val mealType: MealType,
+    val calories: Int,
+    val proteinG: Int,
+    val carbsG: Int,
+    val fatG: Int
+)
+
+data class ReminderItem(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val hour: Int,
+    val minute: Int,
+    val enabled: Boolean
+) {
+    val formattedTime: String
+        get() = String.format(Locale.US, "%02d:%02d", hour, minute)
+}
+
 data class UserGoals(
     val heightCm: Float = 170f,
     val targetWeightKg: Float = 60.0f,
@@ -79,7 +119,9 @@ data class UserGoals(
     val dailyExerciseMinutesTarget: Int = 30,
     val dailyWaterCupsTarget: Int = 8,
     val badgeChar: String = "律",
-    val weightUnit: WeightUnit = WeightUnit.KG
+    val weightUnit: WeightUnit = WeightUnit.KG,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val onboardingDone: Boolean = false
 )
 
 data class PresetWorkout(
@@ -90,16 +132,37 @@ data class PresetWorkout(
     val estimatedCalories: Int
 )
 
-data class PresetFood(
-    val name: String,
-    val mealType: MealType,
-    val calories: Int,
-    val proteinG: Int,
-    val carbsG: Int,
-    val fatG: Int
+data class GuidedExercise(
+    val id: String,
+    val title: String,
+    val posture: String,
+    val category: WorkoutCategory,
+    val workSeconds: Int = 40,
+    val restSeconds: Int = 15,
+    val selected: Boolean = true
+)
+
+data class WeeklyDaySummary(
+    val date: String,
+    val shortLabel: String,
+    val caloriesIn: Int,
+    val exerciseMinutes: Int,
+    val caloriesBurned: Int,
+    val waterCups: Int
 )
 
 object HealthPresets {
+    val moodTags = listOf(
+        "睡得好",
+        "状态佳",
+        "轻断食",
+        "聚餐放纵",
+        "生理期",
+        "压力偏大",
+        "肌肉酸痛",
+        "元气满满"
+    )
+
     val workouts = listOf(
         PresetWorkout("腰背舒缓拉伸", "仰卧 · 温和放松脊柱", WorkoutCategory.STRETCH, 10, 40),
         PresetWorkout("户外轻松慢跑", "配速舒适 · 心肺有氧", WorkoutCategory.CARDIO, 30, 270),
@@ -109,14 +172,43 @@ object HealthPresets {
         PresetWorkout("居家哑铃塑形", "上肢与肩背线条", WorkoutCategory.STRENGTH, 25, 160)
     )
 
-    val foods = listOf(
-        PresetFood("燕麦牛奶配蓝莓", MealType.BREAKFAST, 320, 14, 48, 8),
-        PresetFood("水煮蛋 + 全麦吐司", MealType.BREAKFAST, 280, 16, 30, 10),
-        PresetFood("煎鸡胸藜麦沙拉", MealType.LUNCH, 480, 42, 38, 14),
-        PresetFood("番茄牛肉杂粮饭", MealType.LUNCH, 560, 32, 66, 16),
-        PresetFood("清蒸鲈鱼 + 西兰花", MealType.DINNER, 390, 36, 18, 14),
-        PresetFood("虾仁豆腐菌菇汤", MealType.DINNER, 310, 28, 22, 10),
-        PresetFood("无糖希腊酸奶", MealType.SNACK, 130, 12, 9, 4),
-        PresetFood("混合原味坚果一小把", MealType.SNACK, 160, 5, 6, 14)
+    val guidedExercises = listOf(
+        GuidedExercise("g1", "双脚转圈热身", "仰卧 · 激活踝关节与小腿", WorkoutCategory.STRETCH, 30, 10, true),
+        GuidedExercise("g2", "猫牛式脊柱放松", "四点跪姿 · 配合深呼吸", WorkoutCategory.STRETCH, 45, 15, true),
+        GuidedExercise("g3", "臀桥核心激活", "仰卧屈膝 · 缓慢抬臀收紧", WorkoutCategory.STRENGTH, 45, 15, true),
+        GuidedExercise("g4", "平板支撑", "俯卧撑地 · 保持核心绷直", WorkoutCategory.STRENGTH, 40, 15, true),
+        GuidedExercise("g5", "死虫式抗旋转", "仰卧交替伸展 · 保护腰椎", WorkoutCategory.STRENGTH, 45, 15, true),
+        GuidedExercise("g6", "婴儿式腰背拉伸", "跪姿前伸 · 彻底舒缓放松", WorkoutCategory.STRETCH, 40, 10, true),
+        GuidedExercise("g7", "开合跳热身", "站立轻跳 · 快速提升心率", WorkoutCategory.CARDIO, 45, 15, false),
+        GuidedExercise("g8", "徒手标准深蹲", "双脚与肩同宽 · 重心后坐", WorkoutCategory.STRENGTH, 45, 15, false),
+        GuidedExercise("g9", "高抬腿燃脂", "原地交替提膝 · 保持节奏", WorkoutCategory.CARDIO, 35, 15, false),
+        GuidedExercise("g10", "肩颈绕环舒缓", "站立放松 · 缓解久坐僵硬", WorkoutCategory.STRETCH, 30, 10, false)
+    )
+
+    val defaultReminders = listOf(
+        ReminderItem(
+            id = "morning_weight",
+            title = "晨起称重提醒",
+            subtitle = "空腹称重数据最准确，顺便喝杯温水",
+            hour = 7,
+            minute = 30,
+            enabled = false
+        ),
+        ReminderItem(
+            id = "water_check",
+            title = "午后饮水提醒",
+            subtitle = "补一杯 250ml 温水，保持代谢活力",
+            hour = 14,
+            minute = 30,
+            enabled = false
+        ),
+        ReminderItem(
+            id = "evening_review",
+            title = "晚间运动与复盘",
+            subtitle = "给身体一点温柔的坚持，记录今天吧",
+            hour = 20,
+            minute = 30,
+            enabled = false
+        )
     )
 }

@@ -1,20 +1,33 @@
 package com.qinglv.health.ui
 
 import android.app.Application
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.qinglv.health.BuildConfig
 import com.qinglv.health.data.AppUpdateInfo
 import com.qinglv.health.data.AppUpdater
+import com.qinglv.health.data.DailyStatus
+import com.qinglv.health.data.FavoriteFood
+import com.qinglv.health.data.GuidedExercise
 import com.qinglv.health.data.HealthPresets
 import com.qinglv.health.data.HealthRepository
 import com.qinglv.health.data.MealEntry
 import com.qinglv.health.data.MealType
 import com.qinglv.health.data.PresetWorkout
+import com.qinglv.health.data.ReminderItem
+import com.qinglv.health.data.ReminderManager
+import com.qinglv.health.data.ThemeMode
 import com.qinglv.health.data.UpdateState
 import com.qinglv.health.data.UserGoals
 import com.qinglv.health.data.WeightEntry
 import com.qinglv.health.data.WeightUnit
+import com.qinglv.health.data.WeeklyDaySummary
 import com.qinglv.health.data.WorkoutCategory
 import com.qinglv.health.data.WorkoutEntry
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +49,27 @@ sealed interface DeletedRecord {
     data class Meal(val entry: MealEntry, override val label: String) : DeletedRecord
 }
 
+enum class GuidedPhase { WORK, REST }
+
+data class GuidedSessionState(
+    val isActive: Boolean = false,
+    val isPaused: Boolean = false,
+    val queue: List<GuidedExercise> = emptyList(),
+    val currentIndex: Int = 0,
+    val phase: GuidedPhase = GuidedPhase.WORK,
+    val remainingSeconds: Int = 0,
+    val phaseTotalSeconds: Int = 1,
+    val elapsedWorkSeconds: Int = 0
+) {
+    val currentExercise: GuidedExercise?
+        get() = queue.getOrNull(currentIndex)
+
+    val nextExercise: GuidedExercise?
+        get() = queue.getOrNull(currentIndex + 1)
+}
+
 data class HealthUiState(
+    val isLoaded: Boolean = false,
     val selectedDate: LocalDate = LocalDate.now(),
     val weekOffset: Int = 0,
     val weekDates: List<LocalDate> = (6L downTo 0L).map { LocalDate.now().minusDays(it) },
@@ -44,16 +77,23 @@ data class HealthUiState(
     val dayWorkouts: List<WorkoutEntry> = emptyList(),
     val dayMeals: List<MealEntry> = emptyList(),
     val dayWaterCups: Int = 0,
+    val dayStatus: DailyStatus = DailyStatus(LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)),
     val allWeights: List<WeightEntry> = emptyList(),
     val allWorkouts: List<WorkoutEntry> = emptyList(),
     val recentMeals: List<MealEntry> = emptyList(),
+    val favoriteFoods: List<FavoriteFood> = emptyList(),
+    val reminders: List<ReminderItem> = HealthPresets.defaultReminders,
+    val weeklySummaries: List<WeeklyDaySummary> = emptyList(),
     val loggedDates: Set<String> = emptySet(),
     val streakDays: Int = 0,
     val goals: UserGoals = UserGoals(),
-    // Background-safe workout timer state
+    // Free stopwatch timer state
     val activeTimerPreset: PresetWorkout = HealthPresets.workouts.first(),
     val timerIsRunning: Boolean = false,
     val timerElapsedSeconds: Int = 0,
+    // Guided interval workout plan & session
+    val guidedExercises: List<GuidedExercise> = HealthPresets.guidedExercises,
+    val guidedSession: GuidedSessionState = GuidedSessionState(),
     // In-app update state
     val updateState: UpdateState = UpdateState.Idle
 ) {
@@ -75,6 +115,12 @@ data class HealthUiState(
     val totalCaloriesBurned: Int
         get() = dayWorkouts.sumOf { it.caloriesBurned }
 
+    val netCalories: Int
+        get() = totalCaloriesIn - totalCaloriesBurned
+
+    val calorieRemaining: Int
+        get() = (goals.dailyCalorieTarget - netCalories).coerceAtLeast(0)
+
     val totalExerciseMinutes: Int
         get() = dayWorkouts.sumOf { it.durationMinutes }
 
@@ -86,6 +132,20 @@ data class HealthUiState(
 
     val exerciseGoalMet: Boolean
         get() = totalExerciseMinutes >= goals.dailyExerciseMinutesTarget && goals.dailyExerciseMinutesTarget > 0
+
+    val selectedGuidedCount: Int
+        get() = guidedExercises.count { it.selected }
+
+    val selectedGuidedTotalMinutes: Int
+        get() {
+            val picked = guidedExercises.filter { it.selected }
+            if (picked.isEmpty()) return 0
+            val totalSec = picked.sumOf { it.workSeconds + it.restSeconds } - picked.last().restSeconds
+            return ((totalSec + 59) / 60).coerceAtLeast(1)
+        }
+
+    val anyTimerRunning: Boolean
+        get() = timerIsRunning || (guidedSession.isActive && !guidedSession.isPaused)
 
     val bmi: Float?
         get() {
@@ -105,10 +165,13 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
 
     private var lastDeleted: DeletedRecord? = null
 
-    // Timestamp-based timer so tab switches or lock screen never lose elapsed time
+    // Timestamp-based stopwatch timer
     private var timerAccumulatedMs: Long = 0L
     private var timerStartedAtMs: Long? = null
     private var timerJob: Job? = null
+
+    // Guided interval countdown job
+    private var guidedJob: Job? = null
 
     init {
         refresh(_uiState.value.selectedDate, 0)
@@ -143,6 +206,23 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         updateGoals(current.copy(weightUnit = nextUnit))
     }
 
+    fun updateThemeMode(mode: ThemeMode) {
+        updateGoals(_uiState.value.goals.copy(themeMode = mode))
+    }
+
+    fun completeOnboarding(goals: UserGoals, initialWeightKg: Float?) {
+        val todayStr = LocalDate.now().format(dateFormatter)
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.saveGoals(goals.copy(onboardingDone = true))
+            if (initialWeightKg != null && initialWeightKg in 20f..300f) {
+                repository.addWeight(todayStr, initialWeightKg, "初始体重记录")
+            }
+            refreshSync(LocalDate.now(), 0)
+        }
+    }
+
+    // --- Weight CRUD ---
+
     fun addWeight(weightKg: Float, note: String) {
         val dateStr = _uiState.value.selectedDate.format(dateFormatter)
         viewModelScope.launch(Dispatchers.IO) {
@@ -165,6 +245,8 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
             refreshSync(_uiState.value.selectedDate, _uiState.value.weekOffset)
         }
     }
+
+    // --- Workout CRUD ---
 
     fun addWorkout(
         title: String,
@@ -201,6 +283,8 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
             refreshSync(_uiState.value.selectedDate, _uiState.value.weekOffset)
         }
     }
+
+    // --- Meal & Favorite CRUD ---
 
     fun addMeal(
         mealType: MealType,
@@ -240,6 +324,40 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun toggleFavoriteFood(food: FavoriteFood) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.toggleFavoriteFood(food)
+            refreshSync(_uiState.value.selectedDate, _uiState.value.weekOffset)
+        }
+    }
+
+    // --- Daily Body & Wellness Status ---
+
+    fun saveDailyStatus(
+        bodyFatPercent: Float?,
+        waistCm: Float?,
+        sleepHours: Float?,
+        moodTags: List<String>,
+        note: String
+    ) {
+        val dateStr = _uiState.value.selectedDate.format(dateFormatter)
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.saveDailyStatus(
+                DailyStatus(
+                    date = dateStr,
+                    bodyFatPercent = bodyFatPercent,
+                    waistCm = waistCm,
+                    sleepHours = sleepHours,
+                    moodTags = moodTags,
+                    note = note
+                )
+            )
+            refreshSync(_uiState.value.selectedDate, _uiState.value.weekOffset)
+        }
+    }
+
+    // --- Undo Delete ---
+
     fun undoLastDelete() {
         val record = lastDeleted ?: return
         lastDeleted = null
@@ -275,6 +393,8 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    // --- Water & Goals ---
+
     fun adjustWater(delta: Int) {
         val dateStr = _uiState.value.selectedDate.format(dateFormatter)
         val newCups = (_uiState.value.dayWaterCups + delta).coerceIn(0, 30)
@@ -291,7 +411,30 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // --- Background-safe workout timer ---
+    // --- Reminders ---
+
+    fun updateReminder(item: ReminderItem) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.saveReminder(item)
+            if (item.enabled) {
+                ReminderManager.schedule(getApplication(), item)
+            } else {
+                ReminderManager.cancel(getApplication(), item.id)
+            }
+            refreshSync(_uiState.value.selectedDate, _uiState.value.weekOffset)
+        }
+    }
+
+    fun sendTestReminderNotification() {
+        ReminderManager.showNotificationNow(
+            context = getApplication(),
+            id = "test_ping",
+            title = "轻律提醒已生效",
+            subtitle = "每天，好一点。到点会温柔提醒你打卡哦。"
+        )
+    }
+
+    // --- Free Stopwatch Timer ---
 
     fun selectTimerPreset(preset: PresetWorkout) {
         timerJob?.cancel()
@@ -308,7 +451,6 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
 
     fun toggleTimer() {
         if (_uiState.value.timerIsRunning) {
-            // Pause
             val started = timerStartedAtMs
             if (started != null) {
                 timerAccumulatedMs += (System.currentTimeMillis() - started).coerceAtLeast(0L)
@@ -322,7 +464,6 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
         } else {
-            // Start / Resume
             timerStartedAtMs = System.currentTimeMillis()
             _uiState.update { it.copy(timerIsRunning = true) }
             timerJob?.cancel()
@@ -348,7 +489,7 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         if (totalSeconds > 0) {
             val mins = (totalSeconds / 60).coerceAtLeast(1)
             val kcal = mins * preset.category.kcalPerMin
-            addWorkout(preset.title, preset.category, mins, kcal, "计时跟练完成")
+            addWorkout(preset.title, preset.category, mins, kcal, "自由计时完成")
         }
     }
 
@@ -358,6 +499,201 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         timerStartedAtMs = null
         _uiState.update {
             it.copy(timerIsRunning = false, timerElapsedSeconds = 0)
+        }
+    }
+
+    // --- Guided Interval Training Plan ---
+
+    fun toggleGuidedExercise(id: String) {
+        _uiState.update { state ->
+            state.copy(
+                guidedExercises = state.guidedExercises.map { ex ->
+                    if (ex.id == id) ex.copy(selected = !ex.selected) else ex
+                }
+            )
+        }
+    }
+
+    fun adjustGuidedExerciseDurations(id: String, workSeconds: Int, restSeconds: Int) {
+        _uiState.update { state ->
+            state.copy(
+                guidedExercises = state.guidedExercises.map { ex ->
+                    if (ex.id == id) ex.copy(
+                        workSeconds = workSeconds.coerceIn(15, 180),
+                        restSeconds = restSeconds.coerceIn(5, 60)
+                    ) else ex
+                }
+            )
+        }
+    }
+
+    fun startGuidedSession(onCompleted: (String) -> Unit) {
+        val queue = _uiState.value.guidedExercises.filter { it.selected }
+        if (queue.isEmpty()) return
+        guidedJob?.cancel()
+        val first = queue.first()
+        _uiState.update {
+            it.copy(
+                guidedSession = GuidedSessionState(
+                    isActive = true,
+                    isPaused = false,
+                    queue = queue,
+                    currentIndex = 0,
+                    phase = GuidedPhase.WORK,
+                    remainingSeconds = first.workSeconds,
+                    phaseTotalSeconds = first.workSeconds,
+                    elapsedWorkSeconds = 0
+                )
+            )
+        }
+        cueTransition(strong = false)
+        launchGuidedLoop(onCompleted)
+    }
+
+    fun togglePauseGuided(onCompleted: (String) -> Unit) {
+        val session = _uiState.value.guidedSession
+        if (!session.isActive) return
+        if (session.isPaused) {
+            _uiState.update { it.copy(guidedSession = session.copy(isPaused = false)) }
+            launchGuidedLoop(onCompleted)
+        } else {
+            guidedJob?.cancel()
+            _uiState.update { it.copy(guidedSession = session.copy(isPaused = true)) }
+        }
+    }
+
+    fun skipGuidedPhase(onCompleted: (String) -> Unit) {
+        val session = _uiState.value.guidedSession
+        if (!session.isActive) return
+        advanceGuidedStep(onCompleted)
+    }
+
+    fun stopGuidedSession(logIfProgressed: Boolean, onCompleted: (String) -> Unit) {
+        guidedJob?.cancel()
+        val session = _uiState.value.guidedSession
+        _uiState.update { it.copy(guidedSession = GuidedSessionState()) }
+        if (logIfProgressed && session.elapsedWorkSeconds >= 15) {
+            val mins = ((session.elapsedWorkSeconds + 59) / 60).coerceAtLeast(1)
+            val kcal = (mins * 5).coerceAtLeast(10)
+            addWorkout("轻律跟练计划", WorkoutCategory.STRETCH, mins, kcal, "完成 ${session.currentIndex + 1} 个动作")
+            onCompleted("已记录跟练计划 ${mins} 分钟")
+        }
+    }
+
+    private fun launchGuidedLoop(onCompleted: (String) -> Unit) {
+        guidedJob?.cancel()
+        guidedJob = viewModelScope.launch {
+            while (true) {
+                delay(1000L)
+                val s = _uiState.value.guidedSession
+                if (!s.isActive || s.isPaused) break
+                val nextRemaining = s.remainingSeconds - 1
+                val nextElapsedWork = if (s.phase == GuidedPhase.WORK) s.elapsedWorkSeconds + 1 else s.elapsedWorkSeconds
+                if (nextRemaining > 0) {
+                    if (nextRemaining <= 3) cueTick()
+                    _uiState.update {
+                        it.copy(
+                            guidedSession = s.copy(
+                                remainingSeconds = nextRemaining,
+                                elapsedWorkSeconds = nextElapsedWork
+                            )
+                        )
+                    }
+                } else {
+                    _uiState.update { it.copy(guidedSession = s.copy(elapsedWorkSeconds = nextElapsedWork)) }
+                    advanceGuidedStep(onCompleted)
+                }
+            }
+        }
+    }
+
+    private fun advanceGuidedStep(onCompleted: (String) -> Unit) {
+        val s = _uiState.value.guidedSession
+        val currentEx = s.currentExercise ?: return
+        if (s.phase == GuidedPhase.WORK) {
+            if (s.currentIndex >= s.queue.lastIndex) {
+                // Finished all exercises!
+                guidedJob?.cancel()
+                cueTransition(strong = true)
+                val mins = ((s.elapsedWorkSeconds + 59) / 60).coerceAtLeast(1)
+                val kcal = (mins * 6).coerceAtLeast(15)
+                _uiState.update { it.copy(guidedSession = GuidedSessionState()) }
+                addWorkout(
+                    title = "轻律跟练计划 (${s.queue.size}动作)",
+                    category = currentEx.category,
+                    durationMinutes = mins,
+                    caloriesBurned = kcal,
+                    note = "完整跟练打卡"
+                )
+                onCompleted("太棒了！跟练计划已完成并自动记录")
+            } else {
+                // Enter REST phase
+                cueTransition(strong = false)
+                _uiState.update {
+                    it.copy(
+                        guidedSession = s.copy(
+                            phase = GuidedPhase.REST,
+                            remainingSeconds = currentEx.restSeconds,
+                            phaseTotalSeconds = currentEx.restSeconds
+                        )
+                    )
+                }
+            }
+        } else {
+            // Move to next exercise WORK phase
+            val nextIdx = s.currentIndex + 1
+            val nextEx = s.queue.getOrNull(nextIdx) ?: return
+            cueTransition(strong = false)
+            _uiState.update {
+                it.copy(
+                    guidedSession = s.copy(
+                        currentIndex = nextIdx,
+                        phase = GuidedPhase.WORK,
+                        remainingSeconds = nextEx.workSeconds,
+                        phaseTotalSeconds = nextEx.workSeconds
+                    )
+                )
+            }
+        }
+    }
+
+    private fun cueTick() {
+        runCatching {
+            val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 45)
+            tg.startTone(ToneGenerator.TONE_PROP_BEEP, 70)
+            viewModelScope.launch {
+                delay(120)
+                runCatching { tg.release() }
+            }
+        }
+    }
+
+    private fun cueTransition(strong: Boolean) {
+        runCatching {
+            val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 65)
+            tg.startTone(
+                if (strong) ToneGenerator.TONE_PROP_ACK else ToneGenerator.TONE_PROP_BEEP2,
+                if (strong) 260 else 150
+            )
+            viewModelScope.launch {
+                delay(350)
+                runCatching { tg.release() }
+            }
+        }
+        runCatching {
+            val app = getApplication<Application>()
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (app.getSystemService(VibratorManager::class.java))?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                app.getSystemService(Vibrator::class.java)
+            }
+            vibrator?.vibrate(
+                VibrationEffect.createOneShot(
+                    if (strong) 180L else 70L,
+                    VibrationEffect.DEFAULT_AMPLITUDE
+                )
+            )
         }
     }
 
@@ -470,9 +806,11 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         val weekDates = (6L downTo 0L).map { anchorEnd.minusDays(it) }
         val loggedDates = repository.getLoggedDates()
         val streak = calculateStreak(loggedDates)
+        val reminders = repository.getReminders()
         val current = _uiState.value
 
         _uiState.value = current.copy(
+            isLoaded = true,
             selectedDate = date,
             weekOffset = weekOffset,
             weekDates = weekDates,
@@ -480,9 +818,13 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
             dayWorkouts = repository.getWorkoutsByDate(dateStr),
             dayMeals = repository.getMealsByDate(dateStr),
             dayWaterCups = repository.getWaterCups(dateStr),
+            dayStatus = repository.getDailyStatus(dateStr),
             allWeights = repository.getAllWeights(),
             allWorkouts = repository.getAllWorkouts(),
             recentMeals = repository.getRecentMeals(8),
+            favoriteFoods = repository.getFavoriteFoods(),
+            reminders = reminders,
+            weeklySummaries = repository.getWeeklySummaries(LocalDate.now()),
             loggedDates = loggedDates,
             streakDays = streak,
             goals = repository.getGoals()

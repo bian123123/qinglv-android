@@ -5,6 +5,9 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 class HealthRepository(context: Context) {
     private val dbHelper = HealthDatabaseHelper(context.applicationContext)
@@ -261,6 +264,104 @@ class HealthRepository(context: Context) {
         dbHelper.writableDatabase.delete("meals", "id = ?", arrayOf(id.toString()))
     }
 
+    // --- Favorite Foods ---
+
+    fun getFavoriteFoods(): List<FavoriteFood> {
+        val list = mutableListOf<FavoriteFood>()
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT name, serving_desc, meal_type, calories, protein_g, carbs_g, fat_g FROM favorite_foods ORDER BY name ASC",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                val mealType = runCatching { MealType.valueOf(c.getString(2)) }
+                    .getOrDefault(MealType.LUNCH)
+                list += FavoriteFood(
+                    name = c.getString(0),
+                    servingDesc = c.getString(1),
+                    mealType = mealType,
+                    calories = c.getInt(3),
+                    proteinG = c.getInt(4),
+                    carbsG = c.getInt(5),
+                    fatG = c.getInt(6)
+                )
+            }
+        }
+        return list
+    }
+
+    fun toggleFavoriteFood(food: FavoriteFood): Boolean {
+        val exists = dbHelper.readableDatabase.rawQuery(
+            "SELECT 1 FROM favorite_foods WHERE name = ?",
+            arrayOf(food.name)
+        ).use { it.moveToFirst() }
+        return if (exists) {
+            dbHelper.writableDatabase.delete("favorite_foods", "name = ?", arrayOf(food.name))
+            false
+        } else {
+            dbHelper.writableDatabase.insertWithOnConflict(
+                "favorite_foods",
+                null,
+                ContentValues().apply {
+                    put("name", food.name)
+                    put("serving_desc", food.servingDesc)
+                    put("meal_type", food.mealType.name)
+                    put("calories", food.calories)
+                    put("protein_g", food.proteinG)
+                    put("carbs_g", food.carbsG)
+                    put("fat_g", food.fatG)
+                },
+                SQLiteDatabase.CONFLICT_REPLACE
+            )
+            true
+        }
+    }
+
+    // --- Daily Body & Wellness Status ---
+
+    fun getDailyStatus(date: String): DailyStatus {
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT body_fat, waist_cm, sleep_hours, mood_tags, note FROM daily_status WHERE date = ?",
+            arrayOf(date)
+        ).use { c ->
+            if (c.moveToFirst()) {
+                val rawTags = c.getString(3)
+                val tags = if (rawTags.isBlank()) emptyList() else rawTags.split("|").filter { it.isNotBlank() }
+                return DailyStatus(
+                    date = date,
+                    bodyFatPercent = if (c.isNull(0)) null else c.getFloat(0),
+                    waistCm = if (c.isNull(1)) null else c.getFloat(1),
+                    sleepHours = if (c.isNull(2)) null else c.getFloat(2),
+                    moodTags = tags,
+                    note = c.getString(4)
+                )
+            }
+        }
+        return DailyStatus(date = date)
+    }
+
+    fun saveDailyStatus(status: DailyStatus) {
+        if (status.isEmpty) {
+            dbHelper.writableDatabase.delete("daily_status", "date = ?", arrayOf(status.date))
+            return
+        }
+        val values = ContentValues().apply {
+            put("date", status.date)
+            if (status.bodyFatPercent != null) put("body_fat", status.bodyFatPercent) else putNull("body_fat")
+            if (status.waistCm != null) put("waist_cm", status.waistCm) else putNull("waist_cm")
+            if (status.sleepHours != null) put("sleep_hours", status.sleepHours) else putNull("sleep_hours")
+            put("mood_tags", status.moodTags.joinToString("|"))
+            put("note", status.note.trim())
+        }
+        dbHelper.writableDatabase.insertWithOnConflict(
+            "daily_status",
+            null,
+            values,
+            SQLiteDatabase.CONFLICT_REPLACE
+        )
+    }
+
+    // --- Water ---
+
     fun getWaterCups(date: String): Int {
         dbHelper.readableDatabase.rawQuery(
             "SELECT cups FROM water WHERE date = ?",
@@ -285,13 +386,109 @@ class HealthRepository(context: Context) {
         )
     }
 
+    // --- Weekly Summary ---
+
+    fun getWeeklySummaries(endDate: LocalDate = LocalDate.now()): List<WeeklyDaySummary> {
+        val formatter = DateTimeFormatter.ISO_LOCAL_DATE
+        val dates = (6L downTo 0L).map { endDate.minusDays(it) }
+        val startStr = dates.first().format(formatter)
+        val endStr = dates.last().format(formatter)
+
+        val caloriesMap = mutableMapOf<String, Int>()
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT date, SUM(calories) FROM meals WHERE date BETWEEN ? AND ? GROUP BY date",
+            arrayOf(startStr, endStr)
+        ).use { c ->
+            while (c.moveToNext()) caloriesMap[c.getString(0)] = c.getInt(1)
+        }
+
+        val minutesMap = mutableMapOf<String, Int>()
+        val burnedMap = mutableMapOf<String, Int>()
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT date, SUM(duration_minutes), SUM(calories_burned) FROM workouts WHERE date BETWEEN ? AND ? GROUP BY date",
+            arrayOf(startStr, endStr)
+        ).use { c ->
+            while (c.moveToNext()) {
+                minutesMap[c.getString(0)] = c.getInt(1)
+                burnedMap[c.getString(0)] = c.getInt(2)
+            }
+        }
+
+        val waterMap = mutableMapOf<String, Int>()
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT date, cups FROM water WHERE date BETWEEN ? AND ?",
+            arrayOf(startStr, endStr)
+        ).use { c ->
+            while (c.moveToNext()) waterMap[c.getString(0)] = c.getInt(1)
+        }
+
+        return dates.map { d ->
+            val key = d.format(formatter)
+            WeeklyDaySummary(
+                date = key,
+                shortLabel = when (d.dayOfWeek) {
+                    DayOfWeek.MONDAY -> "一"
+                    DayOfWeek.TUESDAY -> "二"
+                    DayOfWeek.WEDNESDAY -> "三"
+                    DayOfWeek.THURSDAY -> "四"
+                    DayOfWeek.FRIDAY -> "五"
+                    DayOfWeek.SATURDAY -> "六"
+                    DayOfWeek.SUNDAY -> "日"
+                },
+                caloriesIn = caloriesMap[key] ?: 0,
+                exerciseMinutes = minutesMap[key] ?: 0,
+                caloriesBurned = burnedMap[key] ?: 0,
+                waterCups = waterMap[key] ?: 0
+            )
+        }
+    }
+
+    // --- Reminders ---
+
+    fun getReminders(): List<ReminderItem> {
+        val list = mutableListOf<ReminderItem>()
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT id, title, subtitle, hour, minute, enabled FROM reminders ORDER BY hour ASC, minute ASC",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                list += ReminderItem(
+                    id = c.getString(0),
+                    title = c.getString(1),
+                    subtitle = c.getString(2),
+                    hour = c.getInt(3),
+                    minute = c.getInt(4),
+                    enabled = c.getInt(5) == 1
+                )
+            }
+        }
+        return list.ifEmpty { HealthPresets.defaultReminders }
+    }
+
+    fun saveReminder(item: ReminderItem) {
+        dbHelper.writableDatabase.insertWithOnConflict(
+            "reminders",
+            null,
+            ContentValues().apply {
+                put("id", item.id)
+                put("title", item.title)
+                put("subtitle", item.subtitle)
+                put("hour", item.hour.coerceIn(0, 23))
+                put("minute", item.minute.coerceIn(0, 59))
+                put("enabled", if (item.enabled) 1 else 0)
+            },
+            SQLiteDatabase.CONFLICT_REPLACE
+        )
+    }
+
     fun getLoggedDates(): Set<String> {
         val dates = mutableSetOf<String>()
         val queries = listOf(
             "SELECT DISTINCT date FROM weights",
             "SELECT DISTINCT date FROM workouts",
             "SELECT DISTINCT date FROM meals",
-            "SELECT DISTINCT date FROM water WHERE cups > 0"
+            "SELECT DISTINCT date FROM water WHERE cups > 0",
+            "SELECT DISTINCT date FROM daily_status"
         )
         queries.forEach { sql ->
             dbHelper.readableDatabase.rawQuery(sql, null).use { c ->
@@ -305,12 +502,14 @@ class HealthRepository(context: Context) {
 
     fun getGoals(): UserGoals {
         dbHelper.readableDatabase.rawQuery(
-            "SELECT height_cm, target_weight_kg, daily_calorie_target, daily_exercise_minutes_target, daily_water_cups_target, badge_char, weight_unit FROM goals WHERE id = 1",
+            "SELECT height_cm, target_weight_kg, daily_calorie_target, daily_exercise_minutes_target, daily_water_cups_target, badge_char, weight_unit, theme_mode, onboarding_done FROM goals WHERE id = 1",
             null
         ).use { c ->
             if (c.moveToFirst()) {
                 val unit = runCatching { WeightUnit.valueOf(c.getString(6)) }
                     .getOrDefault(WeightUnit.KG)
+                val theme = runCatching { ThemeMode.valueOf(c.getString(7)) }
+                    .getOrDefault(ThemeMode.SYSTEM)
                 return UserGoals(
                     heightCm = c.getFloat(0),
                     targetWeightKg = c.getFloat(1),
@@ -318,7 +517,9 @@ class HealthRepository(context: Context) {
                     dailyExerciseMinutesTarget = c.getInt(3),
                     dailyWaterCupsTarget = c.getInt(4),
                     badgeChar = c.getString(5).ifBlank { "律" },
-                    weightUnit = unit
+                    weightUnit = unit,
+                    themeMode = theme,
+                    onboardingDone = c.getInt(8) == 1
                 )
             }
         }
@@ -335,6 +536,8 @@ class HealthRepository(context: Context) {
             put("daily_water_cups_target", goals.dailyWaterCupsTarget)
             put("badge_char", goals.badgeChar.take(1).ifBlank { "律" })
             put("weight_unit", goals.weightUnit.name)
+            put("theme_mode", goals.themeMode.name)
+            put("onboarding_done", if (goals.onboardingDone) 1 else 0)
         }
         dbHelper.writableDatabase.insertWithOnConflict(
             "goals",
@@ -347,7 +550,7 @@ class HealthRepository(context: Context) {
     fun exportBackupJson(): String {
         val root = JSONObject()
         root.put("app", "QingLv")
-        root.put("schemaVersion", 3)
+        root.put("schemaVersion", 4)
         root.put("exportedAt", System.currentTimeMillis())
 
         val goals = getGoals()
@@ -359,6 +562,8 @@ class HealthRepository(context: Context) {
             put("dailyWaterCupsTarget", goals.dailyWaterCupsTarget)
             put("badgeChar", goals.badgeChar)
             put("weightUnit", goals.weightUnit.name)
+            put("themeMode", goals.themeMode.name)
+            put("onboardingDone", goals.onboardingDone)
         })
 
         val weightsArr = JSONArray()
@@ -417,6 +622,38 @@ class HealthRepository(context: Context) {
         }
         root.put("water", waterArr)
 
+        val statusArr = JSONArray()
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT date, body_fat, waist_cm, sleep_hours, mood_tags, note FROM daily_status",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                statusArr.put(JSONObject().apply {
+                    put("date", c.getString(0))
+                    if (!c.isNull(1)) put("bodyFat", c.getFloat(1).toDouble())
+                    if (!c.isNull(2)) put("waistCm", c.getFloat(2).toDouble())
+                    if (!c.isNull(3)) put("sleepHours", c.getFloat(3).toDouble())
+                    put("moodTags", c.getString(4))
+                    put("note", c.getString(5))
+                })
+            }
+        }
+        root.put("dailyStatus", statusArr)
+
+        val favArr = JSONArray()
+        getFavoriteFoods().forEach { f ->
+            favArr.put(JSONObject().apply {
+                put("name", f.name)
+                put("servingDesc", f.servingDesc)
+                put("mealType", f.mealType.name)
+                put("calories", f.calories)
+                put("proteinG", f.proteinG)
+                put("carbsG", f.carbsG)
+                put("fatG", f.fatG)
+            })
+        }
+        root.put("favoriteFoods", favArr)
+
         return root.toString(2)
     }
 
@@ -429,10 +666,14 @@ class HealthRepository(context: Context) {
             db.delete("workouts", null, null)
             db.delete("meals", null, null)
             db.delete("water", null, null)
+            db.delete("daily_status", null, null)
+            db.delete("favorite_foods", null, null)
 
             root.optJSONObject("goals")?.let { g ->
                 val unit = runCatching { WeightUnit.valueOf(g.optString("weightUnit", "KG")) }
                     .getOrDefault(WeightUnit.KG)
+                val theme = runCatching { ThemeMode.valueOf(g.optString("themeMode", "SYSTEM")) }
+                    .getOrDefault(ThemeMode.SYSTEM)
                 saveGoals(
                     UserGoals(
                         heightCm = g.optDouble("heightCm", 170.0).toFloat(),
@@ -441,7 +682,9 @@ class HealthRepository(context: Context) {
                         dailyExerciseMinutesTarget = g.optInt("dailyExerciseMinutesTarget", 30),
                         dailyWaterCupsTarget = g.optInt("dailyWaterCupsTarget", 8),
                         badgeChar = g.optString("badgeChar", "律").ifBlank { "律" },
-                        weightUnit = unit
+                        weightUnit = unit,
+                        themeMode = theme,
+                        onboardingDone = true
                     )
                 )
             }
@@ -498,6 +741,45 @@ class HealthRepository(context: Context) {
                         ContentValues().apply {
                             put("date", o.getString("date"))
                             put("cups", o.optInt("cups", 0))
+                        },
+                        SQLiteDatabase.CONFLICT_REPLACE
+                    )
+                }
+            }
+
+            root.optJSONArray("dailyStatus")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    db.insertWithOnConflict(
+                        "daily_status",
+                        null,
+                        ContentValues().apply {
+                            put("date", o.getString("date"))
+                            if (o.has("bodyFat")) put("body_fat", o.getDouble("bodyFat").toFloat())
+                            if (o.has("waistCm")) put("waist_cm", o.getDouble("waistCm").toFloat())
+                            if (o.has("sleepHours")) put("sleep_hours", o.getDouble("sleepHours").toFloat())
+                            put("mood_tags", o.optString("moodTags", ""))
+                            put("note", o.optString("note", ""))
+                        },
+                        SQLiteDatabase.CONFLICT_REPLACE
+                    )
+                }
+            }
+
+            root.optJSONArray("favoriteFoods")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    db.insertWithOnConflict(
+                        "favorite_foods",
+                        null,
+                        ContentValues().apply {
+                            put("name", o.getString("name"))
+                            put("serving_desc", o.optString("servingDesc", ""))
+                            put("meal_type", o.optString("mealType", MealType.LUNCH.name))
+                            put("calories", o.optInt("calories", 0))
+                            put("protein_g", o.optInt("proteinG", 0))
+                            put("carbs_g", o.optInt("carbsG", 0))
+                            put("fat_g", o.optInt("fatG", 0))
                         },
                         SQLiteDatabase.CONFLICT_REPLACE
                     )

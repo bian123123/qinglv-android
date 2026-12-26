@@ -1,5 +1,8 @@
 package com.qinglv.health
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -25,6 +28,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -61,6 +65,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -79,9 +84,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.qinglv.health.data.AppUpdater
+import com.qinglv.health.data.MealType
+import com.qinglv.health.data.ThemeMode
 import com.qinglv.health.data.WeightConverter
+import com.qinglv.health.ui.GuidedPhase
 import com.qinglv.health.ui.HealthViewModel
 import com.qinglv.health.ui.components.ActiveSheet
 import com.qinglv.health.ui.components.AddMealSheet
@@ -89,10 +98,14 @@ import com.qinglv.health.ui.components.AddWeightSheet
 import com.qinglv.health.ui.components.AddWorkoutSheet
 import com.qinglv.health.ui.components.AmbientBlurBackground
 import com.qinglv.health.ui.components.AppUpdateSheet
+import com.qinglv.health.ui.components.DailyStatusSheet
+import com.qinglv.health.ui.components.FoodLibrarySheet
 import com.qinglv.health.ui.components.GoalsSettingsSheet
 import com.qinglv.health.ui.components.QuickAddHubSheet
+import com.qinglv.health.ui.components.RemindersSheet
 import com.qinglv.health.ui.components.bounceClickable
 import com.qinglv.health.ui.screens.DietScreen
+import com.qinglv.health.ui.screens.OnboardingScreen
 import com.qinglv.health.ui.screens.TodayScreen
 import com.qinglv.health.ui.screens.TrendsScreen
 import com.qinglv.health.ui.screens.WorkoutScreen
@@ -108,20 +121,9 @@ import java.util.Locale
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(
-                android.graphics.Color.TRANSPARENT,
-                android.graphics.Color.TRANSPARENT
-            ),
-            navigationBarStyle = SystemBarStyle.light(
-                android.graphics.Color.TRANSPARENT,
-                android.graphics.Color.TRANSPARENT
-            )
-        )
+        enableEdgeToEdge()
         setContent {
-            QingLvTheme {
-                QingLvApp()
-            }
+            QingLvRoot(activity = this)
         }
     }
 }
@@ -138,7 +140,51 @@ private enum class BottomTab(
 }
 
 @Composable
-private fun QingLvApp(viewModel: HealthViewModel = viewModel()) {
+private fun QingLvRoot(
+    activity: ComponentActivity,
+    viewModel: HealthViewModel = viewModel()
+) {
+    val uiState by viewModel.uiState.collectAsState()
+    val systemDark = isSystemInDarkTheme()
+    val useDark = when (uiState.goals.themeMode) {
+        ThemeMode.SYSTEM -> systemDark
+        ThemeMode.DARK -> true
+        ThemeMode.LIGHT -> false
+    }
+
+    // Sync system status & navigation bar icon colors dynamically with Light/Dark theme
+    DisposableEffect(useDark) {
+        val style = if (useDark) {
+            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            )
+        }
+        activity.enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+        onDispose {}
+    }
+
+    QingLvTheme(themeMode = uiState.goals.themeMode) {
+        if (!uiState.isLoaded) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                AmbientBlurBackground()
+            }
+        } else if (!uiState.goals.onboardingDone) {
+            OnboardingScreen(
+                onComplete = { goals, initialWeightKg ->
+                    viewModel.completeOnboarding(goals, initialWeightKg)
+                }
+            )
+        } else {
+            QingLvMainContent(viewModel = viewModel)
+        }
+    }
+}
+
+@Composable
+private fun QingLvMainContent(viewModel: HealthViewModel) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -172,6 +218,26 @@ private fun QingLvApp(viewModel: HealthViewModel = viewModel()) {
                 message = message,
                 duration = SnackbarDuration.Short
             )
+        }
+    }
+
+    val notificationPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) {
+            showInfoSnackbar("未授予通知权限，提醒可能无法弹出")
+        }
+    }
+
+    fun ensureNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
         }
     }
 
@@ -217,22 +283,41 @@ private fun QingLvApp(viewModel: HealthViewModel = viewModel()) {
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Soft Gaussian-blurred pastel ambient background
         AmbientBlurBackground()
 
-        // Full-bleed scrolling screen content
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
         ) {
+            // Floating live timer banner when either guided session or stopwatch is running on another tab
             AnimatedVisibility(
-                visible = uiState.timerIsRunning && currentTab != BottomTab.WORKOUT,
+                visible = uiState.anyTimerRunning && currentTab != BottomTab.WORKOUT,
                 enter = fadeIn(tween(220)) + slideInVertically(tween(260)) { -it / 2 },
                 exit = fadeOut(tween(180)) + slideOutVertically(tween(200)) { -it / 2 }
             ) {
-                val mins = uiState.timerElapsedSeconds / 60
-                val secs = uiState.timerElapsedSeconds % 60
+                val guided = uiState.guidedSession
+                val bannerTitle = if (guided.isActive) {
+                    val phaseLabel = if (guided.phase == GuidedPhase.WORK) {
+                        guided.currentExercise?.title ?: "跟练中"
+                    } else {
+                        "组间休息"
+                    }
+                    "跟练 · $phaseLabel"
+                } else {
+                    "${uiState.activeTimerPreset.title} · 计时中"
+                }
+                val bannerTime = if (guided.isActive) {
+                    "${guided.remainingSeconds}s"
+                } else {
+                    String.format(
+                        Locale.US,
+                        "%02d:%02d",
+                        uiState.timerElapsedSeconds / 60,
+                        uiState.timerElapsedSeconds % 60
+                    )
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -253,14 +338,14 @@ private fun QingLvApp(viewModel: HealthViewModel = viewModel()) {
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "${uiState.activeTimerPreset.title} · 计时中",
+                            text = bannerTitle,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                             color = Color.White
                         )
                     }
                     Text(
-                        text = String.format(Locale.US, "%02d:%02d", mins, secs),
+                        text = bannerTime,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = QingLvColors.LimeAccent
@@ -268,7 +353,6 @@ private fun QingLvApp(viewModel: HealthViewModel = viewModel()) {
                 }
             }
 
-            // Smooth animated tab transitions
             AnimatedContent(
                 targetState = currentTab,
                 modifier = Modifier.weight(1f),
@@ -292,6 +376,8 @@ private fun QingLvApp(viewModel: HealthViewModel = viewModel()) {
                         onNextWeek = viewModel::nextWeek,
                         onJumpToToday = viewModel::jumpToToday,
                         onOpenQuickAdd = { activeSheet = ActiveSheet.QuickHub },
+                        onOpenDailyStatus = { activeSheet = ActiveSheet.DailyStatusEditor },
+                        onOpenReminders = { activeSheet = ActiveSheet.RemindersManager },
                         onOpenGoals = { activeSheet = ActiveSheet.GoalsSettings },
                         onAddWaterCup = { viewModel.adjustWater(1) },
                         onEditWeight = { activeSheet = ActiveSheet.WeightEditor(it) },
@@ -315,11 +401,27 @@ private fun QingLvApp(viewModel: HealthViewModel = viewModel()) {
                     BottomTab.WORKOUT -> WorkoutScreen(
                         uiState = uiState,
                         onAddCustomWorkout = { activeSheet = ActiveSheet.WorkoutEditor(null) },
+                        onToggleGuidedExercise = viewModel::toggleGuidedExercise,
+                        onAdjustGuidedDuration = viewModel::adjustGuidedExerciseDurations,
+                        onStartGuidedSession = {
+                            viewModel.startGuidedSession { msg -> showInfoSnackbar(msg) }
+                        },
+                        onTogglePauseGuided = {
+                            viewModel.togglePauseGuided { msg -> showInfoSnackbar(msg) }
+                        },
+                        onSkipGuidedPhase = {
+                            viewModel.skipGuidedPhase { msg -> showInfoSnackbar(msg) }
+                        },
+                        onStopGuidedSession = {
+                            viewModel.stopGuidedSession(logIfProgressed = true) { msg ->
+                                showInfoSnackbar(msg)
+                            }
+                        },
                         onSelectTimerPreset = viewModel::selectTimerPreset,
                         onToggleTimer = viewModel::toggleTimer,
                         onFinishTimer = {
                             viewModel.finishTimerAndLog()
-                            showInfoSnackbar("计时运动已自动记录")
+                            showInfoSnackbar("自由计时运动已自动记录")
                         },
                         onResetTimer = viewModel::resetTimer,
                         onQuickLogWorkout = viewModel::addWorkout,
@@ -332,7 +434,12 @@ private fun QingLvApp(viewModel: HealthViewModel = viewModel()) {
 
                     BottomTab.DIET -> DietScreen(
                         uiState = uiState,
-                        onAddCustomMeal = { activeSheet = ActiveSheet.MealEditor(null) },
+                        onOpenFoodSearch = { mealType ->
+                            activeSheet = ActiveSheet.FoodSearch(mealType)
+                        },
+                        onAddCustomMeal = { mealType ->
+                            activeSheet = ActiveSheet.MealEditor(null, mealType)
+                        },
                         onQuickAddFood = viewModel::addMeal,
                         onEditMeal = { activeSheet = ActiveSheet.MealEditor(it) },
                         onDeleteMeal = { entry ->
@@ -399,7 +506,8 @@ private fun QingLvApp(viewModel: HealthViewModel = viewModel()) {
             onDismiss = { activeSheet = ActiveSheet.None },
             onSelectWeight = { activeSheet = ActiveSheet.WeightEditor(null) },
             onSelectWorkout = { activeSheet = ActiveSheet.WorkoutEditor(null) },
-            onSelectMeal = { activeSheet = ActiveSheet.MealEditor(null) },
+            onSelectFoodSearch = { activeSheet = ActiveSheet.FoodSearch(MealType.LUNCH) },
+            onSelectDailyStatus = { activeSheet = ActiveSheet.DailyStatusEditor },
             onAddWaterCup = { viewModel.adjustWater(1) }
         )
 
@@ -434,6 +542,7 @@ private fun QingLvApp(viewModel: HealthViewModel = viewModel()) {
 
         is ActiveSheet.MealEditor -> AddMealSheet(
             editing = sheet.editing,
+            initialMealType = sheet.initialMealType,
             onDismiss = { activeSheet = ActiveSheet.None },
             onSave = { mealType, name, calories, p, c, f ->
                 val editing = sheet.editing
@@ -445,11 +554,40 @@ private fun QingLvApp(viewModel: HealthViewModel = viewModel()) {
             }
         )
 
+        is ActiveSheet.FoodSearch -> FoodLibrarySheet(
+            initialMealType = sheet.initialMealType,
+            favoriteFoods = uiState.favoriteFoods,
+            onToggleFavorite = viewModel::toggleFavoriteFood,
+            onAddMeal = viewModel::addMeal,
+            onSwitchToCustom = { mealType ->
+                activeSheet = ActiveSheet.MealEditor(null, mealType)
+            },
+            onDismiss = { activeSheet = ActiveSheet.None }
+        )
+
+        is ActiveSheet.DailyStatusEditor -> DailyStatusSheet(
+            currentStatus = uiState.dayStatus,
+            onDismiss = { activeSheet = ActiveSheet.None },
+            onSave = viewModel::saveDailyStatus
+        )
+
+        is ActiveSheet.RemindersManager -> RemindersSheet(
+            reminders = uiState.reminders,
+            onUpdateReminder = viewModel::updateReminder,
+            onRequestPermissionIfNeeded = ::ensureNotificationPermission,
+            onSendTestNotification = {
+                viewModel.sendTestReminderNotification()
+                showInfoSnackbar("已发送测试提醒通知")
+            },
+            onDismiss = { activeSheet = ActiveSheet.None }
+        )
+
         is ActiveSheet.GoalsSettings -> GoalsSettingsSheet(
             currentGoals = uiState.goals,
             updateState = uiState.updateState,
             onDismiss = { activeSheet = ActiveSheet.None },
             onSave = viewModel::updateGoals,
+            onOpenReminders = { activeSheet = ActiveSheet.RemindersManager },
             onExportBackup = {
                 activeSheet = ActiveSheet.None
                 val stamp = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)
@@ -489,6 +627,7 @@ private fun FloatingCapsuleTabBar(
 ) {
     val tabs = BottomTab.entries
     val selectedIndex = tabs.indexOf(currentTab).coerceAtLeast(0)
+    val isDark = QingLvColors.isDark
 
     Surface(
         shape = RoundedCornerShape(30.dp),
@@ -499,7 +638,7 @@ private fun FloatingCapsuleTabBar(
             width = 1.dp,
             brush = Brush.verticalGradient(
                 listOf(
-                    Color.White.copy(alpha = 0.95f),
+                    if (isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.95f),
                     QingLvColors.CardHairline
                 )
             )
@@ -523,7 +662,6 @@ private fun FloatingCapsuleTabBar(
                 label = "capsuleIndicatorOffset"
             )
 
-            // Silky spring-gliding active pill (no gray flash!)
             Box(
                 modifier = Modifier
                     .offset(x = indicatorOffset)

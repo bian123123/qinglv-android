@@ -1,0 +1,435 @@
+package com.qinglv.health.ui.screens
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.qinglv.health.data.ThemeMode
+import com.qinglv.health.data.UserGoals
+import com.qinglv.health.data.WeightConverter
+import com.qinglv.health.data.WeightUnit
+import com.qinglv.health.ui.components.AmbientBlurBackground
+import com.qinglv.health.ui.components.CleanCard
+import com.qinglv.health.ui.components.PrimaryLimeButton
+import com.qinglv.health.ui.components.SoftInputField
+import com.qinglv.health.ui.components.SoftSecondaryButton
+import com.qinglv.health.ui.components.bounceClickable
+import com.qinglv.health.ui.theme.QingLvColors
+import java.util.Locale
+import kotlin.math.roundToInt
+
+@Composable
+fun OnboardingScreen(
+    onComplete: (UserGoals, Float?) -> Unit
+) {
+    var step by remember { mutableIntStateOf(0) }
+    var weightUnit by remember { mutableStateOf(WeightUnit.KG) }
+    var badgeChar by remember { mutableStateOf("律") }
+    var heightText by remember { mutableStateOf("168") }
+    var currentWeightText by remember { mutableStateOf("60.0") }
+    var targetWeightText by remember { mutableStateOf("56.0") }
+    var calorieTargetText by remember { mutableStateOf("1750") }
+    var exerciseTargetText by remember { mutableStateOf("30") }
+    var waterTargetText by remember { mutableStateOf("8") }
+
+    fun recalculateRecommendedCalories() {
+        val h = heightText.toFloatOrNull() ?: 168f
+        val curDisplay = currentWeightText.toFloatOrNull()
+        val tgtDisplay = targetWeightText.toFloatOrNull()
+        val curKg = curDisplay?.let { WeightConverter.displayToKg(it, weightUnit) } ?: 60f
+        val tgtKg = tgtDisplay?.let { WeightConverter.displayToKg(it, weightUnit) } ?: curKg
+        // Gentle Mifflin-St Jeor estimate for moderately active adult
+        val maintenance = (10f * curKg + 6.25f * h - 140f) * 1.32f
+        val delta = when {
+            tgtKg < curKg - 0.5f -> -280f
+            tgtKg > curKg + 0.5f -> 220f
+            else -> 0f
+        }
+        val recommended = (((maintenance + delta) / 50f).roundToInt() * 50).coerceIn(1200, 3200)
+        calorieTargetText = recommended.toString()
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AmbientBlurBackground()
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            // Top step indicator & skip
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    repeat(3) { idx ->
+                        val active = idx <= step
+                        val pillBg by animateColorAsState(
+                            targetValue = if (active) QingLvColors.VioletPrimary else QingLvColors.DividerLight,
+                            animationSpec = tween(240),
+                            label = "stepPill"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(if (idx == step) 28.dp else 10.dp)
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(pillBg)
+                        )
+                    }
+                }
+
+                Text(
+                    text = "跳过",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = QingLvColors.InkMuted,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .bounceClickable(pressedScale = 0.92f) {
+                            onComplete(
+                                UserGoals(
+                                    weightUnit = weightUnit,
+                                    badgeChar = badgeChar.ifBlank { "律" },
+                                    onboardingDone = true
+                                ),
+                                null
+                            )
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+
+            // Center animated step content
+            AnimatedContent(
+                targetState = step,
+                modifier = Modifier.weight(1f),
+                transitionSpec = {
+                    val forward = targetState > initialState
+                    (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                        slideInHorizontally(tween(260)) { if (forward) it / 8 else -it / 8 })
+                        .togetherWith(
+                            fadeOut(tween(180)) +
+                                slideOutHorizontally(tween(200)) { if (forward) -it / 8 else it / 8 }
+                        )
+                },
+                label = "onboardingStep"
+            ) { currentStep ->
+                when (currentStep) {
+                    0 -> Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = 28.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(QingLvColors.PlumHeroStart, QingLvColors.PlumHeroEnd)
+                                    )
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = badgeChar.ifBlank { "律" },
+                                fontSize = 28.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = QingLvColors.LimeAccent
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(22.dp))
+                        Text(
+                            text = "欢迎来到轻律",
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = QingLvColors.InkPrimary
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "每天，好一点。花 20 秒定制专属于你的健康节奏。",
+                            fontSize = 14.sp,
+                            lineHeight = 22.sp,
+                            color = QingLvColors.InkSecondary
+                        )
+
+                        Spacer(modifier = Modifier.height(28.dp))
+                        CleanCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(18.dp)) {
+                                Text(
+                                    text = "你更习惯用哪种体重单位？",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = QingLvColors.InkPrimary
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    WeightUnit.entries.forEach { u ->
+                                        val selected = u == weightUnit
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(16.dp))
+                                                .background(if (selected) QingLvColors.VioletPrimary else QingLvColors.InputSurface)
+                                                .bounceClickable(pressedScale = 0.94f) {
+                                                    if (u != weightUnit) {
+                                                        currentWeightText.toFloatOrNull()?.let {
+                                                            val kg = WeightConverter.displayToKg(it, weightUnit)
+                                                            currentWeightText = WeightConverter.formatValue(kg, u)
+                                                        }
+                                                        targetWeightText.toFloatOrNull()?.let {
+                                                            val kg = WeightConverter.displayToKg(it, weightUnit)
+                                                            targetWeightText = WeightConverter.formatValue(kg, u)
+                                                        }
+                                                        weightUnit = u
+                                                    }
+                                                }
+                                                .padding(vertical = 14.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = u.label,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (selected) Color.White else QingLvColors.InkSecondary
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(18.dp))
+                                SoftInputField(
+                                    value = badgeChar,
+                                    onValueChange = { if (it.length <= 1) badgeChar = it },
+                                    label = "右上角专属徽章字（1 个汉字，如：律 / 安 / 轻）",
+                                    placeholder = "律"
+                                )
+                            }
+                        }
+                    }
+
+                    1 -> Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = 24.dp)
+                    ) {
+                        Text(
+                            text = "记录你的初始体态",
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = QingLvColors.InkPrimary
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "用于计算 BMI 与推荐每日合理热量目标，所有数据仅保存在手机本地。",
+                            fontSize = 14.sp,
+                            lineHeight = 22.sp,
+                            color = QingLvColors.InkSecondary
+                        )
+
+                        Spacer(modifier = Modifier.height(24.dp))
+                        CleanCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                SoftInputField(
+                                    value = heightText,
+                                    onValueChange = { heightText = it },
+                                    label = "身高 (cm)",
+                                    placeholder = "168",
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                                )
+                                SoftInputField(
+                                    value = currentWeightText,
+                                    onValueChange = { currentWeightText = it },
+                                    label = "当前体重 (${weightUnit.symbol})",
+                                    placeholder = if (weightUnit == WeightUnit.JIN) "120.0" else "60.0",
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                                )
+                                SoftInputField(
+                                    value = targetWeightText,
+                                    onValueChange = { targetWeightText = it },
+                                    label = "目标体重 (${weightUnit.symbol})",
+                                    placeholder = if (weightUnit == WeightUnit.JIN) "112.0" else "56.0",
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+                                )
+
+                                val h = heightText.toFloatOrNull()
+                                val wDisplay = currentWeightText.toFloatOrNull()
+                                if (h != null && h > 100f && wDisplay != null && wDisplay > 20f) {
+                                    val wKg = WeightConverter.displayToKg(wDisplay, weightUnit)
+                                    val bmi = wKg / ((h / 100f) * (h / 100f))
+                                    val status = when {
+                                        bmi < 18.5f -> "偏轻"
+                                        bmi < 24.0f -> "理想范围"
+                                        bmi < 28.0f -> "偏重"
+                                        else -> "建议减脂"
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(QingLvColors.VioletSoft)
+                                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                                    ) {
+                                        Text(
+                                            text = "当前 BMI 约 ${String.format(Locale.US, "%.1f", bmi)} · $status",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = QingLvColors.VioletPrimary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    else -> Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(top = 24.dp)
+                    ) {
+                        Text(
+                            text = "你的每日温和目标",
+                            fontSize = 28.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = QingLvColors.InkPrimary
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "已根据你的身高和目标体重智能推算，随时可在设置中微调。",
+                            fontSize = 14.sp,
+                            lineHeight = 22.sp,
+                            color = QingLvColors.InkSecondary
+                        )
+
+                        Spacer(modifier = Modifier.height(24.dp))
+                        CleanCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                SoftInputField(
+                                    value = calorieTargetText,
+                                    onValueChange = { calorieTargetText = it },
+                                    label = "每日建议摄入热量 (kcal)",
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                                )
+                                SoftInputField(
+                                    value = exerciseTargetText,
+                                    onValueChange = { exerciseTargetText = it },
+                                    label = "每日运动目标 (分钟)",
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                                )
+                                SoftInputField(
+                                    value = waterTargetText,
+                                    onValueChange = { waterTargetText = it },
+                                    label = "每日饮水目标 (杯，每杯 250ml)",
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Bottom navigation buttons
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (step > 0) {
+                    SoftSecondaryButton(
+                        text = "上一步",
+                        onClick = { step -= 1 },
+                        modifier = Modifier.width(104.dp)
+                    )
+                }
+                Box(modifier = Modifier.weight(1f)) {
+                    PrimaryLimeButton(
+                        text = if (step < 2) "下一步" else "开启轻律日常",
+                        onClick = {
+                            if (step == 0) {
+                                step = 1
+                            } else if (step == 1) {
+                                recalculateRecommendedCalories()
+                                step = 2
+                            } else {
+                                val curKg = currentWeightText.toFloatOrNull()
+                                    ?.let { WeightConverter.displayToKg(it, weightUnit) }
+                                    ?.coerceIn(20f, 300f)
+                                val tgtKg = targetWeightText.toFloatOrNull()
+                                    ?.let { WeightConverter.displayToKg(it, weightUnit) }
+                                    ?.coerceIn(30f, 200f) ?: 60f
+
+                                onComplete(
+                                    UserGoals(
+                                        heightCm = heightText.toFloatOrNull()?.coerceIn(100f, 250f) ?: 170f,
+                                        targetWeightKg = tgtKg,
+                                        dailyCalorieTarget = calorieTargetText.toIntOrNull()?.coerceIn(800, 5000) ?: 1800,
+                                        dailyExerciseMinutesTarget = exerciseTargetText.toIntOrNull()?.coerceIn(5, 300) ?: 30,
+                                        dailyWaterCupsTarget = waterTargetText.toIntOrNull()?.coerceIn(1, 20) ?: 8,
+                                        badgeChar = badgeChar.ifBlank { "律" },
+                                        weightUnit = weightUnit,
+                                        themeMode = ThemeMode.SYSTEM,
+                                        onboardingDone = true
+                                    ),
+                                    curKg
+                                )
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+}

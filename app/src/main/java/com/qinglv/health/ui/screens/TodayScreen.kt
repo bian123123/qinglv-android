@@ -11,6 +11,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,10 +33,13 @@ import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.MonitorWeight
+import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.SelfImprovement
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -44,23 +49,27 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.qinglv.health.data.DailyStatus
 import com.qinglv.health.data.MealEntry
 import com.qinglv.health.data.WeightConverter
 import com.qinglv.health.data.WeightEntry
 import com.qinglv.health.data.WorkoutEntry
 import com.qinglv.health.ui.HealthUiState
+import com.qinglv.health.ui.components.AnimatedCounterText
 import com.qinglv.health.ui.components.CleanCard
 import com.qinglv.health.ui.components.bounceClickable
 import com.qinglv.health.ui.theme.QingLvColors
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 @Composable
 fun TodayScreen(
@@ -70,6 +79,8 @@ fun TodayScreen(
     onNextWeek: () -> Unit,
     onJumpToToday: () -> Unit,
     onOpenQuickAdd: () -> Unit,
+    onOpenDailyStatus: () -> Unit,
+    onOpenReminders: () -> Unit,
     onOpenGoals: () -> Unit,
     onAddWaterCup: () -> Unit,
     onEditWeight: (WeightEntry) -> Unit,
@@ -79,17 +90,21 @@ fun TodayScreen(
     onEditMeal: (MealEntry) -> Unit,
     onDeleteMeal: (MealEntry) -> Unit
 ) {
+    val activeRemindersCount = uiState.reminders.count { it.enabled }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 116.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
             TodayHeader(
                 selectedDate = uiState.selectedDate,
                 isToday = uiState.isTodaySelected,
                 badgeChar = uiState.goals.badgeChar,
+                hasActiveReminders = activeRemindersCount > 0,
                 onJumpToToday = onJumpToToday,
+                onRemindersClick = onOpenReminders,
                 onEmblemClick = onOpenGoals
             )
         }
@@ -123,6 +138,14 @@ fun TodayScreen(
                 streakDays = uiState.streakDays,
                 totalLoggedDays = uiState.totalLoggedDays,
                 onWaterClick = onAddWaterCup
+            )
+        }
+
+        // Daily body metrics & wellness status card
+        item {
+            DailyStatusCard(
+                status = uiState.dayStatus,
+                onClick = onOpenDailyStatus
             )
         }
 
@@ -197,6 +220,7 @@ fun TodayScreen(
         } else {
             items(uiState.dayWeights, key = { "w_${it.id}" }) { entry ->
                 RecordItemCard(
+                    modifier = Modifier.animateItem(),
                     icon = Icons.Rounded.MonitorWeight,
                     iconBg = QingLvColors.VioletSoft,
                     iconTint = QingLvColors.VioletPrimary,
@@ -209,6 +233,7 @@ fun TodayScreen(
 
             items(uiState.dayWorkouts, key = { "ex_${it.id}" }) { entry ->
                 RecordItemCard(
+                    modifier = Modifier.animateItem(),
                     icon = Icons.AutoMirrored.Rounded.DirectionsRun,
                     iconBg = QingLvColors.MintSoft,
                     iconTint = QingLvColors.MintInk,
@@ -226,6 +251,7 @@ fun TodayScreen(
                     ""
                 }
                 RecordItemCard(
+                    modifier = Modifier.animateItem(),
                     icon = Icons.Rounded.Restaurant,
                     iconBg = QingLvColors.PeachSoft,
                     iconTint = QingLvColors.PeachInk,
@@ -244,7 +270,9 @@ private fun TodayHeader(
     selectedDate: LocalDate,
     isToday: Boolean,
     badgeChar: String,
+    hasActiveReminders: Boolean,
     onJumpToToday: () -> Unit,
+    onRemindersClick: () -> Unit,
     onEmblemClick: () -> Unit
 ) {
     Row(
@@ -294,20 +322,53 @@ private fun TodayHeader(
             )
         }
 
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(QingLvColors.EmblemDark)
-                .bounceClickable(pressedScale = 0.90f, onClick = onEmblemClick),
-            contentAlignment = Alignment.Center
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = badgeChar,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Medium,
-                color = QingLvColors.LimeTextOnDark
-            )
+            // Reminder Bell Button
+            CleanCard(
+                cornerRadius = 16.dp,
+                modifier = Modifier
+                    .size(44.dp)
+                    .bounceClickable(pressedScale = 0.90f, onClick = onRemindersClick)
+            ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                    Icon(
+                        imageVector = Icons.Rounded.NotificationsNone,
+                        contentDescription = "健康提醒",
+                        tint = QingLvColors.InkPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    if (hasActiveReminders) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(10.dp)
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(QingLvColors.VioletPrimary)
+                        )
+                    }
+                }
+            }
+
+            // Emblem badge
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(CircleShape)
+                    .background(QingLvColors.EmblemDark)
+                    .bounceClickable(pressedScale = 0.90f, onClick = onEmblemClick),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = badgeChar,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = QingLvColors.LimeTextOnDark
+                )
+            }
         }
     }
 }
@@ -405,7 +466,7 @@ private fun WeekStrip(
                             .size(4.dp)
                             .clip(CircleShape)
                             .background(
-                                if (hasLog && !isSelected) QingLvColors.VioletPrimary.copy(alpha = 0.5f)
+                                if (hasLog && !isSelected) QingLvColors.VioletPrimary.copy(alpha = 0.55f)
                                 else QingLvColors.VioletPrimary.copy(alpha = 0f)
                             )
                     )
@@ -443,6 +504,16 @@ private fun HeroHealthCard(
             QingLvColors.PlumHeroEnd
         )
     )
+    val calProgress by animateFloatAsState(
+        targetValue = (uiState.totalCaloriesIn.toFloat() / uiState.goals.dailyCalorieTarget.coerceAtLeast(1)).coerceIn(0f, 1f),
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow),
+        label = "heroCalProgress"
+    )
+    val exProgress by animateFloatAsState(
+        targetValue = (uiState.totalExerciseMinutes.toFloat() / uiState.goals.dailyExerciseMinutesTarget.coerceAtLeast(1)).coerceIn(0f, 1f),
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow),
+        label = "heroExProgress"
+    )
 
     Box(
         modifier = Modifier
@@ -451,7 +522,7 @@ private fun HeroHealthCard(
             .background(heroGradient)
     ) {
         Canvas(modifier = Modifier.matchParentSize()) {
-            val center = Offset(x = size.width * 0.84f, y = size.height * 0.38f)
+            val center = Offset(x = size.width * 0.84f, y = size.height * 0.36f)
             drawCircle(
                 color = Color.White.copy(alpha = 0.045f),
                 radius = size.minDimension * 0.46f,
@@ -482,9 +553,14 @@ private fun HeroHealthCard(
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        text = "我的今日健康计划",
+                        text = if (uiState.totalCaloriesBurned > 0) {
+                            "净摄入 ${uiState.netCalories} · 还可吃 ${uiState.calorieRemaining} kcal"
+                        } else {
+                            "今日热量余量 ${uiState.calorieRemaining} kcal"
+                        },
                         fontSize = 12.sp,
-                        color = Color.White.copy(alpha = 0.9f)
+                        color = QingLvColors.LimeAccent,
+                        fontWeight = FontWeight.Medium
                     )
                 }
 
@@ -505,49 +581,54 @@ private fun HeroHealthCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(16.dp))
 
             Text(
                 text = "给身体一点\n温柔的坚持",
-                fontSize = 27.sp,
-                lineHeight = 36.sp,
+                fontSize = 26.sp,
+                lineHeight = 34.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = "体重 · 运动 · 饮食 · 记录每一次自律",
                 fontSize = 13.sp,
                 color = QingLvColors.HeroSubtext
             )
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(22.dp)
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 HeroMetric(
+                    modifier = Modifier.weight(1f),
                     value = uiState.latestWeightKg?.let { WeightConverter.formatValue(it, uiState.weightUnit) } ?: "--",
-                    label = "当前体重 (${uiState.weightUnit.symbol})"
+                    label = "体重 (${uiState.weightUnit.symbol})",
+                    progress = null
                 )
                 HeroMetric(
+                    modifier = Modifier.weight(1f),
                     value = uiState.totalCaloriesIn.toString(),
-                    label = "摄入 / ${uiState.goals.dailyCalorieTarget}"
+                    label = "摄入 / ${uiState.goals.dailyCalorieTarget}",
+                    progress = calProgress
                 )
                 HeroMetric(
+                    modifier = Modifier.weight(1f),
                     value = uiState.totalExerciseMinutes.toString(),
-                    label = "运动 / ${uiState.goals.dailyExerciseMinutesTarget}分"
+                    label = "运动 / ${uiState.goals.dailyExerciseMinutesTarget}分",
+                    progress = exProgress
                 )
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
-            // Elastic lime pill CTA (zero gray Material ripple)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(54.dp)
+                    .height(52.dp)
                     .clip(RoundedCornerShape(28.dp))
                     .background(QingLvColors.LimeAccent)
                     .bounceClickable(pressedScale = 0.96f, onClick = onPrimaryActionClick),
@@ -574,20 +655,38 @@ private fun HeroHealthCard(
 }
 
 @Composable
-private fun HeroMetric(value: String, label: String) {
-    Column {
-        Text(
+private fun HeroMetric(
+    modifier: Modifier = Modifier,
+    value: String,
+    label: String,
+    progress: Float?
+) {
+    Column(modifier = modifier) {
+        AnimatedCounterText(
             text = value,
-            fontSize = 26.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color.White
+            fontSize = 24.sp,
+            color = Color.White,
+            fontWeight = FontWeight.Bold
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = label,
-            fontSize = 12.sp,
+            fontSize = 11.sp,
             color = QingLvColors.HeroSubtext
         )
+        if (progress != null) {
+            Spacer(modifier = Modifier.height(6.dp))
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .fillMaxWidth(0.85f)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp)),
+                color = QingLvColors.LimeAccent,
+                trackColor = Color.White.copy(alpha = 0.16f),
+                strokeCap = StrokeCap.Round
+            )
+        }
     }
 }
 
@@ -648,11 +747,11 @@ private fun StatColumn(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
+            AnimatedCounterText(
                 text = value,
                 fontSize = 25.sp,
-                fontWeight = FontWeight.Bold,
-                color = QingLvColors.InkPrimary
+                color = QingLvColors.InkPrimary,
+                fontWeight = FontWeight.Bold
             )
             if (goalMet) {
                 Spacer(modifier = Modifier.width(3.dp))
@@ -673,8 +772,120 @@ private fun StatColumn(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DailyStatusCard(
+    status: DailyStatus,
+    onClick: () -> Unit
+) {
+    CleanCard(
+        cornerRadius = 22.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .bounceClickable(pressedScale = 0.98f, onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(QingLvColors.VioletSoft),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SelfImprovement,
+                            contentDescription = null,
+                            tint = QingLvColors.VioletPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "睡眠、维度与状态",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = QingLvColors.InkPrimary
+                    )
+                }
+                Text(
+                    text = if (status.isEmpty) "去记录 ›" else "编辑 ›",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = QingLvColors.VioletPrimary
+                )
+            }
+
+            if (status.isEmpty) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "可记录睡眠时长、体脂率、腰围及当日心情标签",
+                    fontSize = 12.sp,
+                    color = QingLvColors.InkMuted
+                )
+            } else {
+                Spacer(modifier = Modifier.height(10.dp))
+                val metrics = buildList {
+                    status.sleepHours?.let { add("睡眠 ${String.format(Locale.US, "%.1f", it)}h") }
+                    status.bodyFatPercent?.let { add("体脂 ${String.format(Locale.US, "%.1f", it)}%") }
+                    status.waistCm?.let { add("腰围 ${String.format(Locale.US, "%.1f", it)}cm") }
+                }
+                if (metrics.isNotEmpty()) {
+                    Text(
+                        text = metrics.joinToString("  ·  "),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = QingLvColors.InkPrimary
+                    )
+                }
+                if (status.moodTags.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        status.moodTags.forEach { tag ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(QingLvColors.VioletSoft)
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = tag,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = QingLvColors.VioletPrimary
+                                )
+                            }
+                        }
+                    }
+                }
+                if (status.note.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = status.note,
+                        fontSize = 12.sp,
+                        color = QingLvColors.InkMuted
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun RecordItemCard(
+    modifier: Modifier = Modifier,
     icon: ImageVector,
     iconBg: Color,
     iconTint: Color,
@@ -685,7 +896,7 @@ fun RecordItemCard(
 ) {
     CleanCard(
         cornerRadius = 22.dp,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .bounceClickable(pressedScale = 0.975f, onClick = onClick)
     ) {
