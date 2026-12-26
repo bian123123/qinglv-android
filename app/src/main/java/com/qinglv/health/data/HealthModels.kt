@@ -121,7 +121,9 @@ data class UserGoals(
     val badgeChar: String = "律",
     val weightUnit: WeightUnit = WeightUnit.KG,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val onboardingDone: Boolean = false
+    val onboardingDone: Boolean = false,
+    val avatarId: String = "sprout",
+    val nickname: String = "轻律伙伴"
 )
 
 data class PresetWorkout(

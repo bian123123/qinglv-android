@@ -502,7 +502,7 @@ class HealthRepository(context: Context) {
 
     fun getGoals(): UserGoals {
         dbHelper.readableDatabase.rawQuery(
-            "SELECT height_cm, target_weight_kg, daily_calorie_target, daily_exercise_minutes_target, daily_water_cups_target, badge_char, weight_unit, theme_mode, onboarding_done FROM goals WHERE id = 1",
+            "SELECT height_cm, target_weight_kg, daily_calorie_target, daily_exercise_minutes_target, daily_water_cups_target, badge_char, weight_unit, theme_mode, onboarding_done, avatar_id, nickname FROM goals WHERE id = 1",
             null
         ).use { c ->
             if (c.moveToFirst()) {
@@ -519,7 +519,9 @@ class HealthRepository(context: Context) {
                     badgeChar = c.getString(5).ifBlank { "律" },
                     weightUnit = unit,
                     themeMode = theme,
-                    onboardingDone = c.getInt(8) == 1
+                    onboardingDone = c.getInt(8) == 1,
+                    avatarId = c.getString(9).ifBlank { "sprout" },
+                    nickname = c.getString(10).ifBlank { "轻律伙伴" }
                 )
             }
         }
@@ -538,6 +540,8 @@ class HealthRepository(context: Context) {
             put("weight_unit", goals.weightUnit.name)
             put("theme_mode", goals.themeMode.name)
             put("onboarding_done", if (goals.onboardingDone) 1 else 0)
+            put("avatar_id", goals.avatarId.ifBlank { "sprout" })
+            put("nickname", goals.nickname.trim().ifBlank { "轻律伙伴" })
         }
         dbHelper.writableDatabase.insertWithOnConflict(
             "goals",
@@ -550,7 +554,7 @@ class HealthRepository(context: Context) {
     fun exportBackupJson(): String {
         val root = JSONObject()
         root.put("app", "QingLv")
-        root.put("schemaVersion", 4)
+        root.put("schemaVersion", 5)
         root.put("exportedAt", System.currentTimeMillis())
 
         val goals = getGoals()
@@ -564,6 +568,8 @@ class HealthRepository(context: Context) {
             put("weightUnit", goals.weightUnit.name)
             put("themeMode", goals.themeMode.name)
             put("onboardingDone", goals.onboardingDone)
+            put("avatarId", goals.avatarId)
+            put("nickname", goals.nickname)
         })
 
         val weightsArr = JSONArray()
@@ -684,7 +690,9 @@ class HealthRepository(context: Context) {
                         badgeChar = g.optString("badgeChar", "律").ifBlank { "律" },
                         weightUnit = unit,
                         themeMode = theme,
-                        onboardingDone = true
+                        onboardingDone = true,
+                        avatarId = g.optString("avatarId", "sprout").ifBlank { "sprout" },
+                        nickname = g.optString("nickname", "轻律伙伴").ifBlank { "轻律伙伴" }
                     )
                 )
             }

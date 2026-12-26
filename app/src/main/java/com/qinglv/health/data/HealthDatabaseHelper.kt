@@ -69,7 +69,9 @@ class HealthDatabaseHelper(context: Context) :
                 badge_char TEXT NOT NULL,
                 weight_unit TEXT NOT NULL DEFAULT 'KG',
                 theme_mode TEXT NOT NULL DEFAULT 'SYSTEM',
-                onboarding_done INTEGER NOT NULL DEFAULT 0
+                onboarding_done INTEGER NOT NULL DEFAULT 0,
+                avatar_id TEXT NOT NULL DEFAULT 'sprout',
+                nickname TEXT NOT NULL DEFAULT '轻律伙伴'
             )
             """.trimIndent()
         )
@@ -93,10 +95,13 @@ class HealthDatabaseHelper(context: Context) :
         }
         if (oldVersion < 4) {
             db.execSQL("ALTER TABLE goals ADD COLUMN theme_mode TEXT NOT NULL DEFAULT 'SYSTEM'")
-            // Existing users who already used v1.x skip onboarding automatically
             db.execSQL("ALTER TABLE goals ADD COLUMN onboarding_done INTEGER NOT NULL DEFAULT 1")
             createV4Tables(db)
             initDefaultReminders(db)
+        }
+        if (oldVersion < 5) {
+            db.execSQL("ALTER TABLE goals ADD COLUMN avatar_id TEXT NOT NULL DEFAULT 'sprout'")
+            db.execSQL("ALTER TABLE goals ADD COLUMN nickname TEXT NOT NULL DEFAULT '轻律伙伴'")
         }
     }
 
@@ -152,6 +157,8 @@ class HealthDatabaseHelper(context: Context) :
             put("weight_unit", WeightUnit.KG.name)
             put("theme_mode", ThemeMode.SYSTEM.name)
             put("onboarding_done", 0)
+            put("avatar_id", "sprout")
+            put("nickname", "轻律伙伴")
         })
     }
 
@@ -175,6 +182,6 @@ class HealthDatabaseHelper(context: Context) :
 
     companion object {
         private const val DATABASE_NAME = "qinglv_health.db"
-        private const val DATABASE_VERSION = 4
+        private const val DATABASE_VERSION = 5
     }
 }

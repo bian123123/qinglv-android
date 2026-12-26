@@ -97,6 +97,7 @@ sealed interface ActiveSheet {
     data class FoodSearch(val initialMealType: MealType = MealType.LUNCH) : ActiveSheet
     data object DailyStatusEditor : ActiveSheet
     data object RemindersManager : ActiveSheet
+    data object ProfileEditor : ActiveSheet
     data object GoalsSettings : ActiveSheet
 }
 
@@ -1259,6 +1260,101 @@ fun RemindersSheet(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+fun ProfileEditSheet(
+    currentGoals: UserGoals,
+    onDismiss: () -> Unit,
+    onSave: (String, String) -> Unit
+) {
+    var selectedAvatarId by remember(currentGoals) { mutableStateOf(currentGoals.avatarId) }
+    var nicknameText by remember(currentGoals) { mutableStateOf(currentGoals.nickname) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = QingLvColors.SheetSurface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 8.dp)
+                .padding(bottom = 28.dp)
+        ) {
+            Text(
+                text = "编辑头像与昵称",
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = QingLvColors.InkPrimary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "挑选一个喜欢的轻律默认图标头像",
+                fontSize = 13.sp,
+                color = QingLvColors.InkMuted
+            )
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // 4x2 Avatar Preset Grid
+            val rows = AvatarPresets.all.chunked(4)
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                rows.forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        rowItems.forEach { preset ->
+                            val isSelected = preset.id == selectedAvatarId
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .width(72.dp)
+                                    .bounceClickable(pressedScale = 0.90f) {
+                                        selectedAvatarId = preset.id
+                                    }
+                            ) {
+                                AvatarBadge(
+                                    avatarId = preset.id,
+                                    size = 56.dp,
+                                    selected = isSelected,
+                                    borderColor = if (isSelected) QingLvColors.VioletPrimary else Color.Transparent
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = preset.label,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) QingLvColors.VioletPrimary else QingLvColors.InkMuted
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            SoftInputField(
+                value = nicknameText,
+                onValueChange = { if (it.length <= 16) nicknameText = it },
+                label = "昵称",
+                placeholder = "轻律伙伴"
+            )
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            PrimaryLimeButton(
+                text = "保存资料",
+                onClick = {
+                    onSave(selectedAvatarId, nicknameText.trim().ifBlank { "轻律伙伴" })
+                    onDismiss()
+                }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 fun GoalsSettingsSheet(
     currentGoals: UserGoals,
     updateState: UpdateState,
@@ -1278,7 +1374,6 @@ fun GoalsSettingsSheet(
     var calorieText by remember { mutableStateOf(currentGoals.dailyCalorieTarget.toString()) }
     var exerciseText by remember { mutableStateOf(currentGoals.dailyExerciseMinutesTarget.toString()) }
     var waterText by remember { mutableStateOf(currentGoals.dailyWaterCupsTarget.toString()) }
-    var badgeChar by remember { mutableStateOf(currentGoals.badgeChar) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1301,13 +1396,12 @@ fun GoalsSettingsSheet(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "主题外观、体重单位、健康目标、提醒与备份",
+                text = "自定义每日目标、体重单位与外观主题",
                 fontSize = 13.sp,
                 color = QingLvColors.InkMuted
             )
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Theme mode switcher
             Text(
                 text = "外观主题",
                 fontSize = 13.sp,
@@ -1331,7 +1425,6 @@ fun GoalsSettingsSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Global Weight Unit Switcher
             Text(
                 text = "全局体重单位",
                 fontSize = 13.sp,
@@ -1400,21 +1493,12 @@ fun GoalsSettingsSheet(
             }
             Spacer(modifier = Modifier.height(12.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SoftInputField(
-                    value = waterText,
-                    onValueChange = { waterText = it },
-                    label = "饮水目标 (杯)",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f)
-                )
-                SoftInputField(
-                    value = badgeChar,
-                    onValueChange = { if (it.length <= 1) badgeChar = it },
-                    label = "主页徽章字",
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            SoftInputField(
+                value = waterText,
+                onValueChange = { waterText = it },
+                label = "饮水目标 (杯，每杯 250ml)",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
             Spacer(modifier = Modifier.height(18.dp))
 
             PrimaryLimeButton(
@@ -1437,7 +1521,6 @@ fun GoalsSettingsSheet(
                                 ?: currentGoals.dailyExerciseMinutesTarget,
                             dailyWaterCupsTarget = waterText.toIntOrNull()?.coerceIn(1, 20)
                                 ?: currentGoals.dailyWaterCupsTarget,
-                            badgeChar = badgeChar.ifBlank { "律" },
                             weightUnit = selectedUnit,
                             themeMode = selectedTheme
                         )
@@ -1450,7 +1533,6 @@ fun GoalsSettingsSheet(
             HorizontalDivider(color = QingLvColors.DividerLight)
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Reminders entry
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1513,7 +1595,6 @@ fun GoalsSettingsSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // App Version & In-App Update Check
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

@@ -47,6 +47,8 @@ import com.qinglv.health.data.UserGoals
 import com.qinglv.health.data.WeightConverter
 import com.qinglv.health.data.WeightUnit
 import com.qinglv.health.ui.components.AmbientBlurBackground
+import com.qinglv.health.ui.components.AvatarBadge
+import com.qinglv.health.ui.components.AvatarPresets
 import com.qinglv.health.ui.components.CleanCard
 import com.qinglv.health.ui.components.PrimaryLimeButton
 import com.qinglv.health.ui.components.SoftInputField
@@ -62,7 +64,8 @@ fun OnboardingScreen(
 ) {
     var step by remember { mutableIntStateOf(0) }
     var weightUnit by remember { mutableStateOf(WeightUnit.KG) }
-    var badgeChar by remember { mutableStateOf("律") }
+    var avatarId by remember { mutableStateOf("sprout") }
+    var nickname by remember { mutableStateOf("轻律伙伴") }
     var heightText by remember { mutableStateOf("168") }
     var currentWeightText by remember { mutableStateOf("60.0") }
     var targetWeightText by remember { mutableStateOf("56.0") }
@@ -76,7 +79,6 @@ fun OnboardingScreen(
         val tgtDisplay = targetWeightText.toFloatOrNull()
         val curKg = curDisplay?.let { WeightConverter.displayToKg(it, weightUnit) } ?: 60f
         val tgtKg = tgtDisplay?.let { WeightConverter.displayToKg(it, weightUnit) } ?: curKg
-        // Gentle Mifflin-St Jeor estimate for moderately active adult
         val maintenance = (10f * curKg + 6.25f * h - 140f) * 1.32f
         val delta = when {
             tgtKg < curKg - 0.5f -> -280f
@@ -98,7 +100,6 @@ fun OnboardingScreen(
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top step indicator & skip
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -133,7 +134,8 @@ fun OnboardingScreen(
                             onComplete(
                                 UserGoals(
                                     weightUnit = weightUnit,
-                                    badgeChar = badgeChar.ifBlank { "律" },
+                                    avatarId = avatarId,
+                                    nickname = nickname.trim().ifBlank { "轻律伙伴" },
                                     onboardingDone = true
                                 ),
                                 null
@@ -143,7 +145,6 @@ fun OnboardingScreen(
                 )
             }
 
-            // Center animated step content
             AnimatedContent(
                 targetState = step,
                 modifier = Modifier.weight(1f),
@@ -162,34 +163,21 @@ fun OnboardingScreen(
                     0 -> Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(top = 28.dp)
+                            .padding(top = 20.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(64.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(QingLvColors.PlumHeroStart, QingLvColors.PlumHeroEnd)
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = badgeChar.ifBlank { "律" },
-                                fontSize = 28.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = QingLvColors.LimeAccent
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(22.dp))
+                        AvatarBadge(
+                            avatarId = avatarId,
+                            size = 64.dp,
+                            borderColor = QingLvColors.CardHairline
+                        )
+                        Spacer(modifier = Modifier.height(18.dp))
                         Text(
                             text = "欢迎来到轻律",
                             fontSize = 30.sp,
                             fontWeight = FontWeight.Bold,
                             color = QingLvColors.InkPrimary
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = "每天，好一点。花 20 秒定制专属于你的健康节奏。",
                             fontSize = 14.sp,
@@ -197,16 +185,50 @@ fun OnboardingScreen(
                             color = QingLvColors.InkSecondary
                         )
 
-                        Spacer(modifier = Modifier.height(28.dp))
+                        Spacer(modifier = Modifier.height(22.dp))
                         CleanCard(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.padding(18.dp)) {
+                                Text(
+                                    text = "选择默认头像",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = QingLvColors.InkPrimary
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    AvatarPresets.all.take(5).forEach { preset ->
+                                        val picked = preset.id == avatarId
+                                        AvatarBadge(
+                                            avatarId = preset.id,
+                                            size = 46.dp,
+                                            selected = picked,
+                                            borderColor = if (picked) QingLvColors.VioletPrimary else Color.Transparent,
+                                            modifier = Modifier.bounceClickable(pressedScale = 0.88f) {
+                                                avatarId = preset.id
+                                            }
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(16.dp))
+                                SoftInputField(
+                                    value = nickname,
+                                    onValueChange = { if (it.length <= 16) nickname = it },
+                                    label = "你的昵称",
+                                    placeholder = "轻律伙伴"
+                                )
+
+                                Spacer(modifier = Modifier.height(16.dp))
                                 Text(
                                     text = "你更习惯用哪种体重单位？",
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = QingLvColors.InkPrimary
                                 )
-                                Spacer(modifier = Modifier.height(12.dp))
+                                Spacer(modifier = Modifier.height(10.dp))
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -231,7 +253,7 @@ fun OnboardingScreen(
                                                         weightUnit = u
                                                     }
                                                 }
-                                                .padding(vertical = 14.dp),
+                                                .padding(vertical = 13.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(
@@ -243,14 +265,6 @@ fun OnboardingScreen(
                                         }
                                     }
                                 }
-
-                                Spacer(modifier = Modifier.height(18.dp))
-                                SoftInputField(
-                                    value = badgeChar,
-                                    onValueChange = { if (it.length <= 1) badgeChar = it },
-                                    label = "右上角专属徽章字（1 个汉字，如：律 / 安 / 轻）",
-                                    placeholder = "律"
-                                )
                             }
                         }
                     }
@@ -418,10 +432,11 @@ fun OnboardingScreen(
                                         dailyCalorieTarget = calorieTargetText.toIntOrNull()?.coerceIn(800, 5000) ?: 1800,
                                         dailyExerciseMinutesTarget = exerciseTargetText.toIntOrNull()?.coerceIn(5, 300) ?: 30,
                                         dailyWaterCupsTarget = waterTargetText.toIntOrNull()?.coerceIn(1, 20) ?: 8,
-                                        badgeChar = badgeChar.ifBlank { "律" },
                                         weightUnit = weightUnit,
                                         themeMode = ThemeMode.SYSTEM,
-                                        onboardingDone = true
+                                        onboardingDone = true,
+                                        avatarId = avatarId,
+                                        nickname = nickname.trim().ifBlank { "轻律伙伴" }
                                     ),
                                     curKg
                                 )

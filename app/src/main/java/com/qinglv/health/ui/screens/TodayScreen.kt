@@ -63,6 +63,7 @@ import com.qinglv.health.data.WeightEntry
 import com.qinglv.health.data.WorkoutEntry
 import com.qinglv.health.ui.HealthUiState
 import com.qinglv.health.ui.components.AnimatedCounterText
+import com.qinglv.health.ui.components.AvatarBadge
 import com.qinglv.health.ui.components.CleanCard
 import com.qinglv.health.ui.components.bounceClickable
 import com.qinglv.health.ui.theme.QingLvColors
@@ -81,6 +82,7 @@ fun TodayScreen(
     onOpenQuickAdd: () -> Unit,
     onOpenDailyStatus: () -> Unit,
     onOpenReminders: () -> Unit,
+    onOpenProfileTab: () -> Unit,
     onOpenGoals: () -> Unit,
     onAddWaterCup: () -> Unit,
     onEditWeight: (WeightEntry) -> Unit,
@@ -101,11 +103,11 @@ fun TodayScreen(
             TodayHeader(
                 selectedDate = uiState.selectedDate,
                 isToday = uiState.isTodaySelected,
-                badgeChar = uiState.goals.badgeChar,
+                avatarId = uiState.goals.avatarId,
                 hasActiveReminders = activeRemindersCount > 0,
                 onJumpToToday = onJumpToToday,
                 onRemindersClick = onOpenReminders,
-                onEmblemClick = onOpenGoals
+                onAvatarClick = onOpenProfileTab
             )
         }
 
@@ -269,11 +271,11 @@ fun TodayScreen(
 private fun TodayHeader(
     selectedDate: LocalDate,
     isToday: Boolean,
-    badgeChar: String,
+    avatarId: String,
     hasActiveReminders: Boolean,
     onJumpToToday: () -> Unit,
     onRemindersClick: () -> Unit,
-    onEmblemClick: () -> Unit
+    onAvatarClick: () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -326,7 +328,6 @@ private fun TodayHeader(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Reminder Bell Button
             CleanCard(
                 cornerRadius = 16.dp,
                 modifier = Modifier
@@ -353,22 +354,12 @@ private fun TodayHeader(
                 }
             }
 
-            // Emblem badge
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(CircleShape)
-                    .background(QingLvColors.EmblemDark)
-                    .bounceClickable(pressedScale = 0.90f, onClick = onEmblemClick),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = badgeChar,
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = QingLvColors.LimeTextOnDark
-                )
-            }
+            AvatarBadge(
+                avatarId = avatarId,
+                size = 46.dp,
+                borderColor = QingLvColors.CardHairline,
+                modifier = Modifier.bounceClickable(pressedScale = 0.90f, onClick = onAvatarClick)
+            )
         }
     }
 }

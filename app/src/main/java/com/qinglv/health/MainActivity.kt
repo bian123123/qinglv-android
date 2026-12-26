@@ -51,9 +51,11 @@ import androidx.compose.material.icons.automirrored.outlined.DirectionsRun
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Icon
@@ -101,11 +103,13 @@ import com.qinglv.health.ui.components.AppUpdateSheet
 import com.qinglv.health.ui.components.DailyStatusSheet
 import com.qinglv.health.ui.components.FoodLibrarySheet
 import com.qinglv.health.ui.components.GoalsSettingsSheet
+import com.qinglv.health.ui.components.ProfileEditSheet
 import com.qinglv.health.ui.components.QuickAddHubSheet
 import com.qinglv.health.ui.components.RemindersSheet
 import com.qinglv.health.ui.components.bounceClickable
 import com.qinglv.health.ui.screens.DietScreen
 import com.qinglv.health.ui.screens.OnboardingScreen
+import com.qinglv.health.ui.screens.ProfileScreen
 import com.qinglv.health.ui.screens.TodayScreen
 import com.qinglv.health.ui.screens.TrendsScreen
 import com.qinglv.health.ui.screens.WorkoutScreen
@@ -136,7 +140,8 @@ private enum class BottomTab(
     TODAY("今日", Icons.Rounded.Home, Icons.Outlined.Home),
     WORKOUT("运动", Icons.AutoMirrored.Rounded.DirectionsRun, Icons.AutoMirrored.Outlined.DirectionsRun),
     DIET("饮食", Icons.Rounded.Restaurant, Icons.Outlined.Restaurant),
-    TRENDS("记录", Icons.Rounded.BarChart, Icons.Outlined.BarChart)
+    TRENDS("记录", Icons.Rounded.BarChart, Icons.Outlined.BarChart),
+    PROFILE("我的", Icons.Rounded.Person, Icons.Outlined.Person)
 }
 
 @Composable
@@ -378,6 +383,7 @@ private fun QingLvMainContent(viewModel: HealthViewModel) {
                         onOpenQuickAdd = { activeSheet = ActiveSheet.QuickHub },
                         onOpenDailyStatus = { activeSheet = ActiveSheet.DailyStatusEditor },
                         onOpenReminders = { activeSheet = ActiveSheet.RemindersManager },
+                        onOpenProfileTab = { currentTab = BottomTab.PROFILE },
                         onOpenGoals = { activeSheet = ActiveSheet.GoalsSettings },
                         onAddWaterCup = { viewModel.adjustWater(1) },
                         onEditWeight = { activeSheet = ActiveSheet.WeightEditor(it) },
@@ -458,6 +464,31 @@ private fun QingLvMainContent(viewModel: HealthViewModel) {
                             val label = WeightConverter.formatWithUnit(entry.weightKg, uiState.weightUnit)
                             viewModel.deleteWeightEntry(entry, label)
                             showUndoSnackbar("已删除体重 $label")
+                        }
+                    )
+
+                    BottomTab.PROFILE -> ProfileScreen(
+                        uiState = uiState,
+                        onEditProfile = { activeSheet = ActiveSheet.ProfileEditor },
+                        onOpenGoals = { activeSheet = ActiveSheet.GoalsSettings },
+                        onOpenReminders = { activeSheet = ActiveSheet.RemindersManager },
+                        onSelectThemeMode = viewModel::updateThemeMode,
+                        onSelectWeightUnit = { unit ->
+                            if (unit != uiState.weightUnit) {
+                                viewModel.updateGoals(uiState.goals.copy(weightUnit = unit))
+                            }
+                        },
+                        onExportBackup = {
+                            val stamp = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)
+                            exportLauncher.launch("qinglv-backup-$stamp.json")
+                        },
+                        onImportBackup = {
+                            importLauncher.launch(arrayOf("application/json", "*/*"))
+                        },
+                        onCheckUpdate = {
+                            viewModel.checkForUpdate(silent = false) { msg ->
+                                showInfoSnackbar(msg)
+                            }
                         }
                     )
                 }
@@ -580,6 +611,15 @@ private fun QingLvMainContent(viewModel: HealthViewModel) {
                 showInfoSnackbar("已发送测试提醒通知")
             },
             onDismiss = { activeSheet = ActiveSheet.None }
+        )
+
+        is ActiveSheet.ProfileEditor -> ProfileEditSheet(
+            currentGoals = uiState.goals,
+            onDismiss = { activeSheet = ActiveSheet.None },
+            onSave = { avatarId, nickname ->
+                viewModel.updateGoals(uiState.goals.copy(avatarId = avatarId, nickname = nickname))
+                showInfoSnackbar("头像与昵称已更新")
+            }
         )
 
         is ActiveSheet.GoalsSettings -> GoalsSettingsSheet(
