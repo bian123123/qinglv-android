@@ -368,37 +368,43 @@ fun EnhancedFoodLibrarySheet(
     }
 
     deleteFood?.let { food ->
-        AlertDialog(
+        QingLvDialog(
             onDismissRequest = { if (!writing) deleteFood = null },
-            title = { Text("删除「${food.name}」？") },
-            text = { Text("仅删除食物库中的自定义项目，已经记录的饮食不受影响。") },
-            confirmButton = {
-                TextButton(enabled = !writing, onClick = {
-                    writing = true
-                    scope.launch {
-                        val result = dietIO {
-                            check(repository.deleteCustomFood(food.id))
-                            repository.getCustomFoods()
-                        }
-                        writing = false
-                        deleteFood = null
-                        result.onSuccess {
-                            customFoods = it
-                            if (picked?.custom?.id == food.id) picked = null
-                        }.onFailure { message = "删除失败，请重试。" }
+            title = "删除「${food.name}」？",
+            confirmText = "删除",
+            confirmEnabled = !writing,
+            confirmDestructive = true,
+            dismissEnabled = !writing,
+            onConfirm = {
+                writing = true
+                scope.launch {
+                    val result = dietIO {
+                        check(repository.deleteCustomFood(food.id))
+                        repository.getCustomFoods()
                     }
-                }) { Text("删除", color = QingLvColors.PeachInk) }
-            },
-            dismissButton = { TextButton(onClick = { deleteFood = null }, enabled = !writing) { Text("取消") } }
-        )
+                    writing = false
+                    deleteFood = null
+                    result.onSuccess {
+                        customFoods = it
+                        if (picked?.custom?.id == food.id) picked = null
+                    }.onFailure { message = "删除失败，请重试。" }
+                }
+            }
+        ) {
+            Text("仅删除食物库中的自定义项目，已经记录的饮食不受影响。", fontSize = 14.sp, color = QingLvColors.InkSecondary)
+        }
     }
 
     message?.let { msg ->
-        AlertDialog(
+        QingLvDialog(
             onDismissRequest = { message = null },
-            text = { Text(msg) },
-            confirmButton = { TextButton(onClick = { message = null }) { Text("知道了") } }
-        )
+            title = "提示",
+            confirmText = "知道了",
+            dismissText = null,
+            onConfirm = { message = null }
+        ) {
+            Text(msg, fontSize = 14.sp, color = QingLvColors.InkSecondary)
+        }
     }
 }
 
@@ -414,29 +420,36 @@ private fun CustomFoodEditor(editing: CustomFood?, saving: Boolean, onCancel: ()
     var fat by remember(editing) { mutableStateOf(editing?.fatG?.toString().orEmpty()) }
     val food = CustomFood(id, name.trim(), unit, calories.toIntOrNull() ?: -1, protein.toIntOrNull() ?: if (protein.isBlank()) 0 else -1,
         carbs.toIntOrNull() ?: if (carbs.isBlank()) 0 else -1, fat.toIntOrNull() ?: if (fat.isBlank()) 0 else -1)
-    AlertDialog(
+    QingLvDialog(
         onDismissRequest = onCancel,
-        title = { Text(if (editing == null) "新建自定义食物" else "编辑自定义食物") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SoftInputField(name, { name = it.take(100) }, "名称", "例如：自家酸奶")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SoftChip("每100克", unit == FoodMeasureUnit.GRAM, { unit = FoodMeasureUnit.GRAM })
-                    SoftChip("每100毫升", unit == FoodMeasureUnit.MILLILITER, { unit = FoodMeasureUnit.MILLILITER })
-                }
-                Text("请按包装营养表或自己的估算填写每100${unit.symbol}的数值，宏量营养素可留空，未填按 0 计入记录（不代表实际含量）。", fontSize = 12.sp, color = QingLvColors.InkMuted)
-                SoftInputField(calories, { calories = it.take(4) }, "热量（kcal）", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                SoftInputField(protein, { protein = it.take(3) }, "蛋白质（g）", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                SoftInputField(carbs, { carbs = it.take(3) }, "碳水（g）", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                SoftInputField(fat, { fat = it.take(3) }, "脂肪（g）", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                if (!food.isValid) {
-                    Text("热量填写 0–1000，营养素 0–100，名称必填。", fontSize = 11.sp, color = QingLvColors.InkMuted)
-                }
+        title = if (editing == null) "新建自定义食物" else "编辑自定义食物",
+        confirmText = if (saving) "保存中…" else "保存",
+        confirmEnabled = food.isValid && !saving,
+        dismissEnabled = !saving,
+        onConfirm = { onSave(food) }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(340.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            SoftInputField(name, { name = it.take(100) }, "名称", "例如：自家酸奶")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SoftChip("每100克", unit == FoodMeasureUnit.GRAM, { unit = FoodMeasureUnit.GRAM })
+                SoftChip("每100毫升", unit == FoodMeasureUnit.MILLILITER, { unit = FoodMeasureUnit.MILLILITER })
             }
-        },
-        confirmButton = { TextButton(enabled = food.isValid && !saving, onClick = { onSave(food) }) { Text(if (saving) "保存中…" else "保存") } },
-        dismissButton = { TextButton(onClick = onCancel, enabled = !saving) { Text("取消") } }
-    )
+            Text("请按包装营养表或自己的估算填写每100${unit.symbol}的数值，宏量营养素可留空，未填按 0 计入记录（不代表实际含量）。", fontSize = 12.sp, color = QingLvColors.InkMuted)
+            SoftInputField(calories, { calories = it.take(4) }, "热量（kcal）", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            SoftInputField(protein, { protein = it.take(3) }, "蛋白质（g）", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            SoftInputField(carbs, { carbs = it.take(3) }, "碳水（g）", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            SoftInputField(fat, { fat = it.take(3) }, "脂肪（g）", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+            if (!food.isValid) {
+                Text("热量填写 0–1000，营养素 0–100，名称必填。", fontSize = 11.sp, color = QingLvColors.InkMuted)
+            }
+        }
+    }
 }
 
 @Composable
@@ -448,22 +461,21 @@ fun MealComboNameDialog(
 ) {
     var name by remember(combo.id) { mutableStateOf(combo.name) }
     val updated = combo.copy(name = name.trim())
-    AlertDialog(
+    QingLvDialog(
         onDismissRequest = onDismiss,
-        title = { Text("保存常用餐组合") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("${combo.mealType.label} · ${combo.items.size} 项食物 · ${combo.calories} kcal", color = QingLvColors.InkSecondary, fontSize = 13.sp)
-                SoftInputField(name, { name = it.take(60) }, "组合名称", "如：常吃早餐")
-                Text(
-                    "保存当前的食物与份量，以后可整餐复录；不会修改已有的饮食记录。",
-                    fontSize = 12.sp, color = QingLvColors.InkMuted
-                )
-            }
-        },
-        confirmButton = { TextButton(onClick = { onSave(updated) }, enabled = updated.isValid && !saving) { Text(if (saving) "保存中…" else "保存组合") } },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("取消") } }
-    )
+        title = "保存常用餐组合",
+        confirmText = if (saving) "保存中…" else "保存组合",
+        confirmEnabled = updated.isValid && !saving,
+        dismissEnabled = !saving,
+        onConfirm = { onSave(updated) }
+    ) {
+        Text("${combo.mealType.label} · ${combo.items.size} 项食物 · ${combo.calories} kcal", color = QingLvColors.InkSecondary, fontSize = 13.sp)
+        SoftInputField(name, { name = it.take(60) }, "组合名称", "如：常吃早餐")
+        Text(
+            "保存当前的食物与份量，以后可整餐复录；不会修改已有的饮食记录。",
+            fontSize = 12.sp, color = QingLvColors.InkMuted
+        )
+    }
 }
 
 @Composable

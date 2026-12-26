@@ -680,34 +680,40 @@ fun DietScreen(
         )
     }
     pendingDelete?.let { combo ->
-        AlertDialog(
+        com.qinglv.health.ui.components.QingLvDialog(
             onDismissRequest = { if (!busyCombos) pendingDelete = null },
-            title = { Text("删除「${combo.name}」？") },
-            text = { Text("仅删除常用餐组合，已记录的饮食不受影响。") },
-            confirmButton = {
-                TextButton(enabled = !busyCombos, onClick = {
-                    busyCombos = true
-                    scope.launch {
-                        val result = dietIO {
-                            check(repository.deleteMealCombo(combo.id))
-                            repository.getMealCombos()
-                        }
-                        busyCombos = false
-                        pendingDelete = null
-                        result.onSuccess { mealCombos = it }
-                            .onFailure { comboError = "删除组合失败，请重试。" }
+            title = "删除「${combo.name}」？",
+            confirmText = "删除",
+            confirmEnabled = !busyCombos,
+            confirmDestructive = true,
+            dismissEnabled = !busyCombos,
+            onConfirm = {
+                busyCombos = true
+                scope.launch {
+                    val result = dietIO {
+                        check(repository.deleteMealCombo(combo.id))
+                        repository.getMealCombos()
                     }
-                }) { Text("删除", color = QingLvColors.PeachInk) }
-            },
-            dismissButton = { TextButton(enabled = !busyCombos, onClick = { pendingDelete = null }) { Text("取消") } }
-        )
+                    busyCombos = false
+                    pendingDelete = null
+                    result.onSuccess { mealCombos = it }
+                        .onFailure { comboError = "删除组合失败，请重试。" }
+                }
+            }
+        ) {
+            Text("仅删除常用餐组合，已记录的饮食不受影响。", fontSize = 14.sp, color = QingLvColors.InkSecondary)
+        }
     }
     comboError?.let { error ->
-        AlertDialog(
+        com.qinglv.health.ui.components.QingLvDialog(
             onDismissRequest = { comboError = null },
-            text = { Text(error) },
-            confirmButton = { TextButton(onClick = { comboError = null }) { Text("知道了") } }
-        )
+            title = "提示",
+            confirmText = "知道了",
+            dismissText = null,
+            onConfirm = { comboError = null }
+        ) {
+            Text(error, fontSize = 14.sp, color = QingLvColors.InkSecondary)
+        }
     }
 }
 

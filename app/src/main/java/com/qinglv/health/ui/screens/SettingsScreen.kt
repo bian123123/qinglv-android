@@ -147,13 +147,9 @@ fun SettingsScreen(
                             color = QingLvColors.InkMuted
                         )
                     }
-                    Switch(
+                    com.qinglv.health.ui.components.SoftSwitch(
                         checked = goals.hapticsEnabled,
-                        onCheckedChange = onToggleHaptics,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = QingLvColors.VioletPrimary
-                        )
+                        onCheckedChange = onToggleHaptics
                     )
                 }
             }

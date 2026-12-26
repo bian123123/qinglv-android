@@ -1177,16 +1177,12 @@ fun RemindersSheet(
                                     color = QingLvColors.InkMuted
                                 )
                             }
-                            Switch(
+                            SoftSwitch(
                                 checked = item.enabled,
                                 onCheckedChange = { checked ->
                                     if (checked) onRequestPermissionIfNeeded()
                                     onUpdateReminder(item.copy(enabled = checked))
-                                },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = QingLvColors.VioletPrimary
-                                )
+                                }
                             )
                         }
 
@@ -1505,7 +1501,7 @@ fun GoalsSettingsSheet(
             Spacer(modifier = Modifier.height(18.dp))
 
             PrimaryLimeButton(
-                text = "保存设置",
+                text = "保存目标",
                 enabled = true,
                 onClick = {
                     val targetDisplay = targetWeightText.toFloatOrNull()
@@ -1531,135 +1527,6 @@ fun GoalsSettingsSheet(
                     onDismiss()
                 }
             )
-
-            Spacer(modifier = Modifier.height(18.dp))
-            HorizontalDivider(color = QingLvColors.DividerLight)
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(QingLvColors.InputSurface)
-                    .bounceClickable(pressedScale = 0.97f, onClick = onOpenReminders)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.NotificationsActive,
-                        contentDescription = null,
-                        tint = QingLvColors.VioletPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = "定时健康提醒",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = QingLvColors.InkPrimary
-                        )
-                        Text(
-                            text = "称重、喝水与晚间复盘通知",
-                            fontSize = 12.sp,
-                            color = QingLvColors.InkMuted
-                        )
-                    }
-                }
-                Text(
-                    text = "去管理 ›",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = QingLvColors.VioletPrimary
-                )
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                SoftSecondaryButton(
-                    text = "导出备份",
-                    icon = Icons.Rounded.Upload,
-                    onClick = onExportBackup,
-                    modifier = Modifier.weight(1f)
-                )
-                SoftSecondaryButton(
-                    text = "恢复数据",
-                    icon = Icons.Rounded.Download,
-                    onClick = onImportBackup,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            SoftSecondaryButton(
-                text = "恢复前自动快照",
-                icon = Icons.Rounded.Download,
-                onClick = onRecoverBackup,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            SoftSecondaryButton(
-                text = "隐私与安全 · 指纹 / 设备锁",
-                icon = Icons.Rounded.Settings,
-                onClick = onOpenPrivacy,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(modifier = Modifier.height(14.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(QingLvColors.InputSurface)
-                    .bounceClickable(enabled = updateState !is UpdateState.Checking, onClick = onCheckUpdate)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.SystemUpdate,
-                        contentDescription = null,
-                        tint = QingLvColors.VioletPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column {
-                        Text(
-                            text = "检查新版本",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = QingLvColors.InkPrimary
-                        )
-                        Text(
-                            text = "当前版本 v${BuildConfig.VERSION_NAME}",
-                            fontSize = 12.sp,
-                            color = QingLvColors.InkMuted
-                        )
-                    }
-                }
-
-                if (updateState is UpdateState.Checking) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = QingLvColors.VioletPrimary
-                    )
-                } else {
-                    Text(
-                        text = if (updateState is UpdateState.UpToDate) "已是最新" else "立即检查 ›",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = QingLvColors.VioletPrimary
-                    )
-                }
-            }
         }
     }
 }

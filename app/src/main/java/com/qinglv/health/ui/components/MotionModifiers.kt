@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -21,16 +22,20 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -56,10 +61,13 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.qinglv.health.ui.theme.QingLvColors
 
 val LocalHapticsEnabled = staticCompositionLocalOf { true }
@@ -277,12 +285,19 @@ fun SoftInputField(
     label: String,
     placeholder: String = "",
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    isError: Boolean = false,
+    visualTransformation: VisualTransformation = VisualTransformation.None
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
     val borderColor by animateColorAsState(
-        targetValue = if (focused) QingLvColors.VioletPrimary else QingLvColors.InputSurface,
+        targetValue = when {
+            isError -> QingLvColors.PeachInk
+            focused -> QingLvColors.VioletPrimary
+            else -> QingLvColors.InputSurface
+        },
         animationSpec = tween(180),
         label = "softInputBorder"
     )
@@ -293,7 +308,11 @@ fun SoftInputField(
                 text = label,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
-                color = if (focused) QingLvColors.VioletPrimary else QingLvColors.InkMuted,
+                color = when {
+                    isError -> QingLvColors.PeachInk
+                    focused -> QingLvColors.VioletPrimary
+                    else -> QingLvColors.InkMuted
+                },
                 modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
             )
         }
@@ -315,14 +334,16 @@ fun SoftInputField(
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
+                enabled = enabled,
                 singleLine = true,
                 interactionSource = interactionSource,
                 keyboardOptions = keyboardOptions,
+                visualTransformation = visualTransformation,
                 cursorBrush = SolidColor(QingLvColors.VioletPrimary),
                 textStyle = TextStyle(
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
-                    color = QingLvColors.InkPrimary,
+                    color = if (enabled) QingLvColors.InkPrimary else QingLvColors.InkMuted,
                     fontFeatureSettings = "tnum"
                 ),
                 modifier = Modifier.fillMaxWidth()
@@ -405,6 +426,173 @@ fun SoftSecondaryButton(
                 fontWeight = FontWeight.SemiBold,
                 color = QingLvColors.InkPrimary
             )
+        }
+    }
+}
+
+/**
+ * Elastic capsule toggle switch matching QingLv's soft zero-ripple aesthetic.
+ */
+@Composable
+fun SoftSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    val trackColor by animateColorAsState(
+        targetValue = when {
+            !enabled -> QingLvColors.DividerLight.copy(alpha = 0.55f)
+            checked -> QingLvColors.VioletPrimary
+            else -> QingLvColors.DividerLight
+        },
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        label = "softSwitchTrack"
+    )
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 20.dp else 0.dp,
+        animationSpec = spring(
+            dampingRatio = 0.68f,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "softSwitchThumb"
+    )
+
+    Box(
+        modifier = modifier
+            .width(48.dp)
+            .height(28.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(trackColor)
+            .bounceClickable(
+                enabled = enabled,
+                pressedScale = 0.94f,
+                onClick = { onCheckedChange(!checked) }
+            )
+            .padding(3.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = thumbOffset)
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(Color.White)
+        )
+    }
+}
+
+/**
+ * Unified zero-shadow rounded dialog replacing harsh native Material3 AlertDialog.
+ */
+@Composable
+fun QingLvDialog(
+    onDismissRequest: () -> Unit,
+    title: String? = null,
+    confirmText: String,
+    onConfirm: () -> Unit,
+    confirmEnabled: Boolean = true,
+    confirmDestructive: Boolean = false,
+    dismissText: String? = "取消",
+    onDismissAction: (() -> Unit)? = null,
+    dismissEnabled: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        CleanCard(
+            cornerRadius = 26.dp,
+            containerColor = QingLvColors.SheetSurface,
+            borderColor = QingLvColors.CardHairline,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                if (!title.isNullOrBlank()) {
+                    Text(
+                        text = title,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = QingLvColors.InkPrimary
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    content = content
+                )
+
+                Spacer(modifier = Modifier.height(2.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (!dismissText.isNullOrBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(QingLvColors.InputSurface)
+                                .bounceClickable(
+                                    enabled = dismissEnabled,
+                                    pressedScale = 0.96f,
+                                    onClick = onDismissAction ?: onDismissRequest
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = dismissText,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (dismissEnabled) QingLvColors.InkSecondary else QingLvColors.InkMuted
+                            )
+                        }
+                    }
+
+                    val confirmBg = when {
+                        !confirmEnabled -> QingLvColors.DividerLight
+                        confirmDestructive -> QingLvColors.PeachSoft
+                        else -> QingLvColors.PlumHeroStart
+                    }
+                    val confirmFg = when {
+                        !confirmEnabled -> QingLvColors.InkMuted
+                        confirmDestructive -> QingLvColors.PeachInk
+                        else -> QingLvColors.LimeAccent
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(confirmBg)
+                            .bounceClickable(
+                                enabled = confirmEnabled,
+                                pressedScale = 0.96f,
+                                onClick = onConfirm
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = confirmText,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = confirmFg
+                        )
+                    }
+                }
+            }
         }
     }
 }

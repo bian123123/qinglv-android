@@ -465,15 +465,25 @@ private fun QingLvMainContent(
 
     if (!privacyLocked) {
     if (showPrivacySettings) PrivacySettingsDialog(onDismiss = { showPrivacySettings = false })
-    if (showBackupChoice) AlertDialog(
+    if (showBackupChoice) com.qinglv.health.ui.components.QingLvDialog(
         onDismissRequest = { if (!backupBusy) showBackupChoice = false },
-        title = { Text("选择备份方式") },
-        text = { Text("备份包含体重、饮食及其他健康信息。普通备份可直接阅读；加密备份需要密码才能恢复，请妥善保管密码。") },
-        confirmButton = { TextButton(enabled = !backupBusy, onClick = {
+        title = "选择备份方式",
+        confirmText = "加密备份",
+        confirmEnabled = !backupBusy,
+        onConfirm = {
             showBackupChoice = false; backupError = null; showExportPassword = true
-        }) { Text("加密备份") } },
-        dismissButton = { TextButton(enabled = !backupBusy, onClick = { prepareExport() }) { Text("普通备份") } }
-    )
+        },
+        dismissText = "普通备份",
+        dismissEnabled = !backupBusy,
+        onDismissAction = { prepareExport() }
+    ) {
+        Text(
+            "备份包含体重、饮食及其他健康信息。普通备份可直接阅读；加密备份需要密码才能恢复，请妥善保管密码。",
+            fontSize = 13.sp,
+            lineHeight = 20.sp,
+            color = QingLvColors.InkSecondary
+        )
+    }
     if (showExportPassword) BackupPasswordDialog(
         isExport = true, error = backupError, busy = backupBusy,
         onConfirm = { prepareExport(it) },
@@ -506,24 +516,33 @@ private fun QingLvMainContent(
         )
     }
     pendingImport?.let { (json, preview) ->
-        AlertDialog(
+        com.qinglv.health.ui.components.QingLvDialog(
             onDismissRequest = { if (!backupBusy) pendingImport = null },
-            title = { Text("确认恢复健康记录？") },
-            text = { Text(preview.summary + "\n\n恢复会替换此备份包含的记录类型。恢复前会自动保留现有数据的本地快照。") },
-            confirmButton = { TextButton(enabled = !backupBusy, onClick = {
+            title = "确认恢复健康记录？",
+            confirmText = if (backupBusy) "恢复中…" else "确认恢复",
+            confirmEnabled = !backupBusy,
+            dismissText = "取消",
+            dismissEnabled = !backupBusy,
+            onConfirm = {
                 if (uiState.guidedSession.isActive || uiState.timerHasSession) {
                     showInfoSnackbar("请先结束当前运动，再恢复数据")
                 } else {
-                backupBusy = true
-                viewModel.importBackupJson(json) { ok ->
-                    backupBusy = false
-                    pendingImport = null
-                    showInfoSnackbar(if (ok) "数据已成功恢复" else "恢复失败，未覆盖原数据")
+                    backupBusy = true
+                    viewModel.importBackupJson(json) { ok ->
+                        backupBusy = false
+                        pendingImport = null
+                        showInfoSnackbar(if (ok) "数据已成功恢复" else "恢复失败，未覆盖原数据")
+                    }
                 }
-                }
-            }) { Text(if (backupBusy) "恢复中…" else "确认恢复") } },
-            dismissButton = { TextButton(enabled = !backupBusy, onClick = { pendingImport = null }) { Text("取消") } }
-        )
+            }
+        ) {
+            Text(
+                preview.summary + "\n\n恢复会替换此备份包含的记录类型。恢复前会自动保留现有数据的本地快照。",
+                fontSize = 13.sp,
+                lineHeight = 20.sp,
+                color = QingLvColors.InkSecondary
+            )
+        }
     }
 
     }
@@ -796,15 +815,57 @@ private fun QingLvMainContent(
         ) {
             SnackbarHost(
                 hostState = snackbarHostState,
-                modifier = Modifier.padding(bottom = if (showSettingsPage) 0.dp else 8.dp)
+                modifier = Modifier.padding(bottom = if (showSettingsPage) 4.dp else 14.dp)
             ) { data ->
-                Snackbar(
-                    snackbarData = data,
-                    shape = RoundedCornerShape(18.dp),
-                    containerColor = QingLvColors.PlumHeroStart,
-                    contentColor = Color.White,
-                    actionColor = QingLvColors.LimeAccent
-                )
+                val isDark = QingLvColors.isDark
+                val toastBg = if (isDark) Color(0xFFF4F1FC) else Color(0xFF1F1A30)
+                val toastBorder = if (isDark) Color.White.copy(alpha = 0.50f) else Color.White.copy(alpha = 0.16f)
+                val toastTextColor = if (isDark) Color(0xFF1B172A) else Color.White
+                val dotColor = if (isDark) QingLvColors.VioletPrimary else QingLvColors.LimeAccent
+                val actionBg = if (isDark) QingLvColors.PlumHeroStart else QingLvColors.LimeAccent
+                val actionTextColor = if (isDark) QingLvColors.LimeAccent else QingLvColors.InkOnLime
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(toastBg)
+                        .border(1.dp, toastBorder, RoundedCornerShape(20.dp))
+                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(dotColor)
+                    )
+                    Text(
+                        text = data.visuals.message,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = toastTextColor,
+                        modifier = Modifier.weight(1f)
+                    )
+                    data.visuals.actionLabel?.let { actionLabel ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(actionBg)
+                                .bounceClickable(pressedScale = 0.94f) { data.performAction() }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = actionLabel,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = actionTextColor
+                            )
+                        }
+                    }
+                }
             }
 
             AnimatedVisibility(

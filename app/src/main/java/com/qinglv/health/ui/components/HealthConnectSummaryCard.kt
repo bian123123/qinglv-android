@@ -99,47 +99,90 @@ fun HealthConnectSummaryCard(
         }
     }
 
+    if (!enabled || status != HealthConnectClient.SDK_AVAILABLE) {
+        CleanCard(cornerRadius = 20.dp, modifier = modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text(
+                            text = "设备健康数据",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = QingLvColors.InkPrimary
+                        )
+                        Text(
+                            text = when (status) {
+                                HealthConnectClient.SDK_UNAVAILABLE -> "本机暂不支持 Health Connect"
+                                HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> "需安装或更新系统 Health Connect"
+                                else -> "连接 Health Connect 同步步数与睡眠"
+                            },
+                            fontSize = 11.sp,
+                            color = QingLvColors.InkMuted
+                        )
+                    }
+                    when (status) {
+                        HealthConnectClient.SDK_UNAVAILABLE -> {
+                            SoftChip(
+                                label = "重检",
+                                selected = false,
+                                onClick = {
+                                    status = HealthConnectData.sdkStatus(app)
+                                    refresh++
+                                }
+                            )
+                        }
+                        HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> {
+                            SoftChip(
+                                label = "去设置",
+                                selected = false,
+                                onClick = {
+                                    if (!HealthConnectData.openSettings(context)) {
+                                        error = "请在系统设置或应用商店查找 Health Connect。"
+                                    }
+                                }
+                            )
+                        }
+                        else -> {
+                            SoftChip(
+                                label = "去连接",
+                                selected = true,
+                                onClick = {
+                                    error = null
+                                    try {
+                                        permissionRequest.launch(HealthConnectData.permissions)
+                                    } catch (_: Exception) {
+                                        error = "系统授权界面不可用，请在设置检查健康连接。"
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+                error?.let {
+                    Text(it, fontSize = 11.sp, color = QingLvColors.PeachInk)
+                }
+            }
+        }
+        return
+    }
+
     CleanCard(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("设备健康数据", fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                 color = QingLvColors.InkPrimary)
             Text("来源：Android Health Connect · 仅在此展示，不重复写入日常记录",
                 fontSize = 12.sp, color = QingLvColors.InkSecondary)
-            when (status) {
-                HealthConnectClient.SDK_UNAVAILABLE -> {
-                    Text("本机不支持健康连接，仍可手动记录运动、睡眠和体重。",
-                        fontSize = 13.sp, color = QingLvColors.InkSecondary)
-                    TextButton(onClick = {
-                        status = HealthConnectData.sdkStatus(app)
-                        refresh++
-                    }) { Text("重新检查") }
-                }
-                HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> {
-                    Text("需要安装或更新系统健康连接服务。在部分小米系统上可能暂不可用。",
-                        fontSize = 13.sp, color = QingLvColors.InkSecondary)
-                    TextButton(onClick = {
-                        if (!HealthConnectData.openSettings(context)) {
-                            error = "请在系统设置或应用商店查找 Health Connect；也可直接手动记录。"
-                        }
-                    }) { Text("打开系统健康连接") }
-                    TextButton(onClick = {
-                        status = HealthConnectData.sdkStatus(app)
-                        refresh++
-                    }) { Text("重新检查") }
-                }
-                else -> {
-                    if (!enabled) {
-                        Text("按需授权步数、睡眠、体重读取；你可随时撤销。",
-                            fontSize = 13.sp, color = QingLvColors.InkSecondary)
-                        SoftSecondaryButton(text = "连接设备健康数据", onClick = {
-                            error = null
-                            try {
-                                permissionRequest.launch(HealthConnectData.permissions)
-                            } catch (_: Exception) {
-                                error = "系统授权界面不可用，请在设置检查健康连接。"
-                            }
-                        }, modifier = Modifier.fillMaxWidth())
-                    } else {
+            run {
+                    if (true) {
                         if (loading) {
                             Text("正在读取…", fontSize = 13.sp, color = QingLvColors.InkSecondary)
                         }
@@ -202,7 +245,6 @@ fun HealthConnectSummaryCard(
                         }
                     }
                 }
-            }
             error?.let { Text(it, fontSize = 12.sp, color = QingLvColors.PeachInk) }
         }
     }

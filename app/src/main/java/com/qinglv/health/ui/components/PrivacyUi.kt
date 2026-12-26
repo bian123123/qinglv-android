@@ -423,55 +423,62 @@ private fun PrivacyLockScreen(
 fun PrivacySettingsDialog(onDismiss: () -> Unit) {
     val controller = LocalPrivacyController.current
     if (controller == null) {
-        AlertDialog(
+        QingLvDialog(
             onDismissRequest = onDismiss,
-            title = { Text("隐私保护") },
-            text = { Text("应用锁暂不可用") },
-            confirmButton = { TextButton(onClick = onDismiss) { Text("知道了") } }
-        )
+            title = "隐私保护",
+            confirmText = "知道了",
+            onConfirm = onDismiss,
+            dismissText = null
+        ) {
+            Text("应用锁暂不可用", fontSize = 14.sp, color = QingLvColors.InkSecondary)
+        }
         return
     }
     val model = controller.model
     val activity = controller.activity
     val secure = model.deviceSecure
-    AlertDialog(
+    QingLvDialog(
         onDismissRequest = onDismiss,
-        title = { Text("隐私保护") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    if (model.enabled) "应用锁 · 已启用" else "应用锁 · 未启用",
-                    fontWeight = FontWeight.SemiBold, color = QingLvColors.InkPrimary
-                )
-                Text(
-                    "启动轻律或后台停留超过 30 秒后，通过 Android 系统指纹或手机锁屏密码验证。启用后还会隐藏最近任务截图和桌面小组件中的健康记录。",
-                    color = QingLvColors.InkSecondary
-                )
-                Text(
-                    "这是本机访问保护，不会加密数据库。导出备份时可单独设置独立的加密密码。",
-                    fontSize = 12.sp, color = QingLvColors.InkMuted
-                )
-                if (!secure && !model.enabled) {
-                    TextButton(onClick = { openDeviceSecuritySettings(activity) }) {
-                        Text("先开启系统锁屏密码")
-                    }
-                }
-                model.error?.let { Text(it, color = QingLvColors.PeachInk, fontSize = 12.sp) }
-            }
+        title = "隐私保护",
+        confirmText = if (model.enabled) "验证并关闭" else "验证并启用",
+        confirmEnabled = secure,
+        confirmDestructive = model.enabled,
+        onConfirm = {
+            controller.requestAuthentication(
+                if (model.enabled) AuthenticationAction.DISABLE else AuthenticationAction.ENABLE,
+                false
+            )
         },
-        confirmButton = {
-            TextButton(
-                enabled = secure,
-                onClick = {
-                    controller.requestAuthentication(
-                        if (model.enabled) AuthenticationAction.DISABLE else AuthenticationAction.ENABLE,
-                        false
-                    )
-                }
-            ) { Text(if (model.enabled) "验证并关闭" else "验证并启用") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("完成") } }
-    )
+        dismissText = "完成",
+        onDismissAction = onDismiss
+    ) {
+        Text(
+            if (model.enabled) "应用锁 · 已启用" else "应用锁 · 未启用",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (model.enabled) QingLvColors.VioletPrimary else QingLvColors.InkPrimary
+        )
+        Text(
+            "启动轻律或后台停留超过 30 秒后，通过 Android 系统指纹或手机锁屏密码验证。启用后还会隐藏最近任务截图和桌面小组件中的健康记录。",
+            fontSize = 13.sp,
+            lineHeight = 19.sp,
+            color = QingLvColors.InkSecondary
+        )
+        Text(
+            "这是本机访问保护，不会加密数据库。导出备份时可单独设置独立的加密密码。",
+            fontSize = 12.sp,
+            lineHeight = 18.sp,
+            color = QingLvColors.InkMuted
+        )
+        if (!secure && !model.enabled) {
+            SoftSecondaryButton(
+                text = "先开启系统锁屏密码",
+                onClick = { openDeviceSecuritySettings(activity) },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        model.error?.let { Text(it, color = QingLvColors.PeachInk, fontSize = 12.sp) }
+    }
 }
 
 /**
@@ -492,59 +499,55 @@ fun BackupPasswordDialog(
     val lengthOk = password.length in
         EncryptedBackup.MIN_PASSWORD_LENGTH..EncryptedBackup.MAX_PASSWORD_LENGTH
     val match = !isExport || password == confirmation
-    AlertDialog(
+    QingLvDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(if (isExport) "设置备份加密密码" else "解锁加密备份") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    if (isExport)
-                        "至少 8 个字符。请妥善保存密码，轻律无法找回；密码不会保存或上传。"
-                    else
-                        "输入导出时设置的独立密码。验证成功后才会预览备份，不会直接覆盖数据。",
-                    fontSize = 13.sp, color = QingLvColors.InkSecondary
-                )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it.take(EncryptedBackup.MAX_PASSWORD_LENGTH) },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !busy,
-                    label = { Text("备份密码") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
-                )
-                if (isExport) {
-                    OutlinedTextField(
-                        value = confirmation,
-                        onValueChange = { confirmation = it.take(EncryptedBackup.MAX_PASSWORD_LENGTH) },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !busy,
-                        label = { Text("再次输入密码") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        isError = confirmation.isNotEmpty() && !match
-                    )
-                    if (confirmation.isNotEmpty() && !match) {
-                        Text("两次输入的密码不一致", color = QingLvColors.PeachInk, fontSize = 12.sp)
-                    }
-                }
-                if (busy) CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                error?.let { Text(it, color = QingLvColors.PeachInk, fontSize = 12.sp) }
+        title = if (isExport) "设置备份加密密码" else "解锁加密备份",
+        confirmText = if (isExport) "加密并导出" else "验证密码",
+        confirmEnabled = !busy && lengthOk && match,
+        onConfirm = {
+            val submitted = password
+            password = ""
+            confirmation = ""
+            onConfirm(submitted)
+        },
+        dismissText = "取消",
+        dismissEnabled = !busy,
+        onDismissAction = onDismiss
+    ) {
+        Text(
+            if (isExport)
+                "至少 8 个字符。请妥善保存密码，轻律无法找回；密码不会保存或上传。"
+            else
+                "输入导出时设置的独立密码。验证成功后才会预览备份，不会直接覆盖数据。",
+            fontSize = 13.sp,
+            lineHeight = 19.sp,
+            color = QingLvColors.InkSecondary
+        )
+        SoftInputField(
+            value = password,
+            onValueChange = { password = it.take(EncryptedBackup.MAX_PASSWORD_LENGTH) },
+            label = "备份密码",
+            placeholder = "请输入至少 8 位密码",
+            enabled = !busy,
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+        )
+        if (isExport) {
+            SoftInputField(
+                value = confirmation,
+                onValueChange = { confirmation = it.take(EncryptedBackup.MAX_PASSWORD_LENGTH) },
+                label = "再次输入密码",
+                placeholder = "请再次确认密码",
+                enabled = !busy,
+                isError = confirmation.isNotEmpty() && !match,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+            )
+            if (confirmation.isNotEmpty() && !match) {
+                Text("两次输入的密码不一致", color = QingLvColors.PeachInk, fontSize = 12.sp)
             }
-        },
-        confirmButton = {
-            TextButton(
-                enabled = !busy && lengthOk && match,
-                onClick = {
-                    val submitted = password
-                    password = ""
-                    confirmation = ""
-                    onConfirm(submitted)
-                }
-            ) { Text(if (isExport) "加密并导出" else "验证密码") }
-        },
-        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("取消") } }
-    )
+        }
+        if (busy) CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp, color = QingLvColors.VioletPrimary)
+        error?.let { Text(it, color = QingLvColors.PeachInk, fontSize = 12.sp) }
+    }
 }

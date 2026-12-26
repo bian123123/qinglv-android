@@ -736,6 +736,7 @@ fun WorkoutScreen(
         }
         items(history.take(historyLimit), key = { "history_${it.id}" }) { workout ->
             RecordItemCard(
+                modifier = Modifier.animateItem(),
                 icon = Icons.AutoMirrored.Rounded.DirectionsRun,
                 iconBg = QingLvColors.MintSoft, iconTint = QingLvColors.MintInk,
                 title = workout.title,
@@ -749,42 +750,47 @@ fun WorkoutScreen(
         }
     }
     if (showPlanDialog) {
-        AlertDialog(
+        com.qinglv.health.ui.components.QingLvDialog(
             onDismissRequest = { showPlanDialog = false },
-            title = { Text("保存训练计划") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = planName, onValueChange = { planName = it.take(80) },
-                        singleLine = true, label = { Text("计划名称") })
-                    Text("若使用已有名称，将更新该计划的动作与时长。", fontSize = 12.sp)
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = planName.isNotBlank(), onClick = {
-                    onSaveWorkoutPlan(planName)
-                    showPlanDialog = false
-                }) { Text("保存") }
-            },
-            dismissButton = { TextButton(onClick = { showPlanDialog = false }) { Text("取消") } }
-        )
+            title = "保存训练计划",
+            confirmText = "保存",
+            confirmEnabled = planName.isNotBlank(),
+            onConfirm = {
+                onSaveWorkoutPlan(planName)
+                showPlanDialog = false
+            }
+        ) {
+            com.qinglv.health.ui.components.SoftInputField(
+                value = planName,
+                onValueChange = { planName = it.take(80) },
+                label = "计划名称",
+                placeholder = "例如：晨间燃脂 15 分钟"
+            )
+            Text("若使用已有名称，将更新该计划的动作与时长。", fontSize = 12.sp, color = QingLvColors.InkMuted)
+        }
     }
     deletingPlan?.let { plan ->
-        AlertDialog(
+        com.qinglv.health.ui.components.QingLvDialog(
             onDismissRequest = { deletingPlan = null },
-            title = { Text("删除训练计划？") },
-            text = { Text("仅删除「${plan.name}」的计划模板，已有运动记录不会改变。") },
-            confirmButton = { TextButton(onClick = { onDeleteWorkoutPlan(plan.id); deletingPlan = null }) { Text("删除") } },
-            dismissButton = { TextButton(onClick = { deletingPlan = null }) { Text("取消") } }
-        )
+            title = "删除训练计划？",
+            confirmText = "删除",
+            confirmDestructive = true,
+            onConfirm = { onDeleteWorkoutPlan(plan.id); deletingPlan = null }
+        ) {
+            Text("仅删除「${plan.name}」的计划模板，已有运动记录不会改变。", fontSize = 14.sp, color = QingLvColors.InkSecondary)
+        }
     }
     if (confirmReset) {
-        AlertDialog(
+        com.qinglv.health.ui.components.QingLvDialog(
             onDismissRequest = { confirmReset = false },
-            title = { Text("放弃本次计时？") },
-            text = { Text("本次尚未保存的运动时长将被清除。") },
-            confirmButton = { TextButton(onClick = { onResetTimer(); confirmReset = false }) { Text("清除") } },
-            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("继续运动") } }
-        )
+            title = "放弃本次计时？",
+            confirmText = "清除",
+            confirmDestructive = true,
+            dismissText = "继续运动",
+            onConfirm = { onResetTimer(); confirmReset = false }
+        ) {
+            Text("本次尚未保存的运动时长将被清除。", fontSize = 14.sp, color = QingLvColors.InkSecondary)
+        }
     }
 }
 
