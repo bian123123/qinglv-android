@@ -255,8 +255,13 @@ fun QingLvTheme(
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = typography,
-            content = content
-        )
+            typography = typography
+        ) {
+            @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+            CompositionLocalProvider(
+                androidx.compose.material3.LocalRippleConfiguration provides null,
+                content = content
+            )
+        }
     }
 }

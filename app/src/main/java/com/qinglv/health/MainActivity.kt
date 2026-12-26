@@ -39,6 +39,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -47,18 +48,25 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import com.qinglv.health.ui.components.LocalHapticsEnabled
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.haze
 import dev.chrisbanes.haze.hazeChild
+import kotlin.math.abs
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.DirectionsRun
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
@@ -269,9 +277,30 @@ private fun QingLvMainContent(
     var backupBusy by remember { mutableStateOf(false) }
     var backupError by remember { mutableStateOf<String?>(null) }
 
+    val haptics = LocalHapticFeedback.current
+    val hapticsEnabled = LocalHapticsEnabled.current
+    var lastSettledPage by remember { mutableStateOf(pagerState.settledPage) }
+
+    LaunchedEffect(pagerState.settledPage) {
+        if (pagerState.settledPage != lastSettledPage) {
+            lastSettledPage = pagerState.settledPage
+            if (hapticsEnabled) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+        }
+    }
+
     fun navigateToTab(tab: BottomTab) {
         if (pagerState.currentPage != tab.ordinal) {
-            scope.launch { pagerState.animateScrollToPage(tab.ordinal) }
+            scope.launch {
+                pagerState.animateScrollToPage(
+                    page = tab.ordinal,
+                    animationSpec = spring(
+                        dampingRatio = 0.82f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
+            }
         }
     }
 
@@ -752,9 +781,9 @@ private fun QingLvMainContent(
                     if (!showSettingsPage) {
                         Modifier.background(
                             Brush.verticalGradient(
-                                0.0f to QingLvColors.Background.copy(alpha = 0f),
-                                0.55f to QingLvColors.Background.copy(alpha = 0.28f),
-                                1.0f to QingLvColors.Background.copy(alpha = 0.65f)
+                                0.0f to Color.Transparent,
+                                0.72f to QingLvColors.Background.copy(alpha = 0.08f),
+                                1.0f to QingLvColors.Background.copy(alpha = 0.24f)
                             )
                         )
                     } else {
@@ -762,7 +791,7 @@ private fun QingLvMainContent(
                     }
                 )
                 .navigationBarsPadding()
-                .padding(start = 22.dp, end = 22.dp, top = if (showSettingsPage) 0.dp else 20.dp, bottom = 10.dp),
+                .padding(start = 20.dp, end = 20.dp, top = if (showSettingsPage) 0.dp else 12.dp, bottom = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             SnackbarHost(
@@ -784,7 +813,7 @@ private fun QingLvMainContent(
                 exit = fadeOut(tween(160)) + slideOutVertically(tween(180)) { it / 2 }
             ) {
                 FloatingCapsuleTabBar(
-                    currentTab = currentTab,
+                    pagerState = pagerState,
                     hazeState = hazeState,
                     onSelectTab = ::navigateToTab
                 )
@@ -933,13 +962,25 @@ private fun QingLvMainContent(
 
 @Composable
 private fun FloatingCapsuleTabBar(
-    currentTab: BottomTab,
+    pagerState: PagerState,
     hazeState: HazeState,
     onSelectTab: (BottomTab) -> Unit
 ) {
     val tabs = BottomTab.entries
+    val tabCount = tabs.size
     val isDark = QingLvColors.isDark
     val capsuleShape = RoundedCornerShape(30.dp)
+    val pillShape = RoundedCornerShape(24.dp)
+
+    // Continuous fractional position (0f .. tabCount - 1) locked directly to swipe & spring scroll
+    val pagePosition = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+        .coerceIn(0f, (tabCount - 1).toFloat())
+    val expandExtra = 0.85f
+    val totalWeight = tabCount + expandExtra
+
+    val inactiveIconColor = QingLvColors.InkPrimary.copy(alpha = if (isDark) 0.62f else 0.50f)
+    val activeIconColor = QingLvColors.LimeAccent
+    val activeTextColor = Color.White
 
     Box(
         modifier = Modifier
@@ -948,117 +989,122 @@ private fun FloatingCapsuleTabBar(
             .clip(capsuleShape)
             .hazeChild(
                 state = hazeState,
-                shape = capsuleShape,
                 style = HazeStyle(
-                    backgroundColor = if (isDark) Color(0xFF1A1626) else Color(0xFFF6F2FC),
+                    backgroundColor = if (isDark) Color(0xFF171324) else Color(0xFFF6F2FC),
                     tint = HazeTint(
                         color = if (isDark) {
-                            Color(0xFF211C31).copy(alpha = 0.54f)
+                            Color(0xFF1C172C).copy(alpha = 0.42f)
                         } else {
-                            Color.White.copy(alpha = 0.58f)
+                            Color.White.copy(alpha = 0.36f)
                         }
                     ),
-                    blurRadius = 24.dp,
-                    noiseFactor = 0.04f
+                    blurRadius = 28.dp,
+                    noiseFactor = 0.05f
                 )
             )
             .border(
                 width = 1.dp,
                 brush = Brush.verticalGradient(
                     listOf(
-                        if (isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.94f),
-                        QingLvColors.CardHairline
+                        if (isDark) Color.White.copy(alpha = 0.26f) else Color.White.copy(alpha = 0.92f),
+                        if (isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.30f)
                     )
                 ),
                 shape = capsuleShape
             )
-            .padding(horizontal = 6.dp, vertical = 5.dp)
+            .padding(horizontal = 6.dp, vertical = 6.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            tabs.forEach { tab ->
-                val selected = tab == currentTab
-                val itemWeight by animateFloatAsState(
-                    targetValue = if (selected) 1.85f else 1f,
-                    animationSpec = spring(
-                        dampingRatio = 0.74f,
-                        stiffness = Spring.StiffnessMediumLow
-                    ),
-                    label = "tabWeight"
-                )
-                val pillColor by animateColorAsState(
-                    targetValue = if (selected) QingLvColors.VioletSoft else Color.Transparent,
-                    animationSpec = tween(220, easing = FastOutSlowInEasing),
-                    label = "tabPillColor"
-                )
-                val contentColor by animateColorAsState(
-                    targetValue = if (selected) QingLvColors.VioletPrimary else QingLvColors.InkMuted,
-                    animationSpec = tween(220, easing = FastOutSlowInEasing),
-                    label = "tabContentColor"
-                )
-                val iconScale by animateFloatAsState(
-                    targetValue = if (selected) 1.06f else 1f,
-                    animationSpec = spring(
-                        dampingRatio = 0.58f,
-                        stiffness = Spring.StiffnessMedium
-                    ),
-                    label = "tabIconScale"
-                )
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val unitWidth = maxWidth / totalWeight
+            val pillWidth = unitWidth * (1f + expandExtra)
+            val pillOffsetX = unitWidth * pagePosition
 
-                Box(
-                    modifier = Modifier
-                        .weight(itemWeight)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(pillColor)
-                        .bounceClickable(pressedScale = 0.92f) { onSelectTab(tab) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                        modifier = Modifier.padding(horizontal = 8.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                            contentDescription = tab.label,
-                            tint = contentColor,
-                            modifier = Modifier
-                                .size(22.dp)
-                                .graphicsLayer {
-                                    scaleX = iconScale
-                                    scaleY = iconScale
-                                }
+            // Unified continuous sliding Deep Plum pill (Option 2)
+            Box(
+                modifier = Modifier
+                    .offset(x = pillOffsetX)
+                    .width(pillWidth)
+                    .fillMaxHeight()
+                    .clip(pillShape)
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                QingLvColors.PlumHeroStart,
+                                QingLvColors.PlumHeroEnd
+                            )
                         )
-                        AnimatedVisibility(
-                            visible = selected,
-                            enter = fadeIn(tween(200, delayMillis = 40, easing = FastOutSlowInEasing)) +
-                                expandHorizontally(
-                                    animationSpec = spring(
-                                        dampingRatio = 0.78f,
-                                        stiffness = Spring.StiffnessMediumLow
-                                    ),
-                                    expandFrom = Alignment.Start
-                                ),
-                            exit = fadeOut(tween(120, easing = FastOutSlowInEasing)) +
-                                shrinkHorizontally(
-                                    animationSpec = tween(180, easing = FastOutSlowInEasing),
-                                    shrinkTowards = Alignment.Start
-                                )
+                    )
+                    .border(
+                        width = 0.8.dp,
+                        brush = Brush.verticalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.20f),
+                                Color.Transparent
+                            )
+                        ),
+                        shape = pillShape
+                    )
+            )
+
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                tabs.forEachIndexed { index, tab ->
+                    // Single progress value (0f = inactive, 1f = active) drives slot width, icon & label synchronously
+                    val progress = (1f - abs(pagePosition - index)).coerceIn(0f, 1f)
+                    val slotWeight = 1f + expandExtra * progress
+                    val iconTint = lerp(inactiveIconColor, activeIconColor, progress)
+                    val iconScale = 1f + 0.06f * progress
+                    val labelWidthFraction = ((progress - 0.14f) / 0.86f).coerceIn(0f, 1f)
+                    val labelAlpha = ((progress - 0.28f) / 0.72f).coerceIn(0f, 1f)
+
+                    Box(
+                        modifier = Modifier
+                            .weight(slotWeight)
+                            .fillMaxHeight()
+                            .clip(pillShape)
+                            .bounceClickable(
+                                pressedScale = 0.94f,
+                                haptic = false
+                            ) { onSelectTab(tab) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = tab.label,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = contentColor,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
+                            Icon(
+                                imageVector = if (progress > 0.5f) tab.selectedIcon else tab.unselectedIcon,
+                                contentDescription = tab.label,
+                                tint = iconTint,
+                                modifier = Modifier
+                                    .size(21.dp)
+                                    .graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    }
+                            )
+                            if (labelWidthFraction > 0.01f) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(34.dp * labelWidthFraction)
+                                        .graphicsLayer {
+                                            alpha = labelAlpha
+                                            translationX = (1f - labelAlpha) * 6.dp.toPx()
+                                        },
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    Text(
+                                        text = tab.label,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = activeTextColor,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(start = 6.dp)
+                                    )
+                                }
                             }
                         }
                     }

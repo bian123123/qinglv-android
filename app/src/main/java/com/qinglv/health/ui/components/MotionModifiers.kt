@@ -85,20 +85,11 @@ fun Modifier.bounceClickable(
         ),
         label = "bounceScale"
     )
-    val alpha by animateFloatAsState(
-        targetValue = if (isPressed && enabled) 0.88f else 1f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "bounceAlpha"
-    )
 
     this
         .graphicsLayer {
             scaleX = scale
             scaleY = scale
-            this.alpha = alpha
         }
         .clickable(
             enabled = enabled,
