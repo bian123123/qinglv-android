@@ -66,7 +66,7 @@ fun TrendsScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(QingLvColors.Background),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 28.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 116.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
@@ -290,15 +290,47 @@ fun TrendsScreen(
             )
         }
 
-        items(uiState.allWeights.reversed(), key = { "hist_${it.id}" }) { entry ->
-            RecordItemCard(
-                icon = Icons.Rounded.MonitorWeight,
-                iconBg = QingLvColors.VioletSoft,
-                iconTint = QingLvColors.VioletPrimary,
-                title = "${String.format("%.1f", entry.weightKg)} kg",
-                subtitle = "${entry.date} · ${entry.note.ifBlank { "日常称重" }}",
-                onDelete = { onDeleteWeight(entry.id) }
-            )
+        if (uiState.allWeights.isEmpty()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = QingLvColors.CardSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(4.dp, RoundedCornerShape(22.dp), ambientColor = Color(0x10000000))
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 26.dp, horizontal = 20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "还没有体重记录",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = QingLvColors.InkPrimary
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "点击右上角「+ 记体重」，开始记录你的身体变化",
+                            fontSize = 13.sp,
+                            color = QingLvColors.InkMuted
+                        )
+                    }
+                }
+            }
+        } else {
+            items(uiState.allWeights.reversed(), key = { "hist_${it.id}" }) { entry ->
+                RecordItemCard(
+                    icon = Icons.Rounded.MonitorWeight,
+                    iconBg = QingLvColors.VioletSoft,
+                    iconTint = QingLvColors.VioletPrimary,
+                    title = "${String.format("%.1f", entry.weightKg)} kg",
+                    subtitle = "${entry.date} · ${entry.note.ifBlank { "日常称重" }}",
+                    onDelete = { onDeleteWeight(entry.id) }
+                )
+            }
         }
     }
 }

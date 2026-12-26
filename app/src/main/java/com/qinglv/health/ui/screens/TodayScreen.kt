@@ -67,7 +67,7 @@ fun TodayScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(QingLvColors.Background),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 28.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 116.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         // 1. Top Header (matching YAOAN · 日常训练 / 每天，好一点。 / emblem)
