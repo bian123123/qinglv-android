@@ -1,8 +1,13 @@
 package com.qinglv.health.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,21 +34,18 @@ import androidx.compose.material.icons.rounded.MonitorWeight
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -53,6 +55,8 @@ import com.qinglv.health.data.WeightConverter
 import com.qinglv.health.data.WeightEntry
 import com.qinglv.health.data.WorkoutEntry
 import com.qinglv.health.ui.HealthUiState
+import com.qinglv.health.ui.components.CleanCard
+import com.qinglv.health.ui.components.bounceClickable
 import com.qinglv.health.ui.theme.QingLvColors
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -76,9 +80,7 @@ fun TodayScreen(
     onDeleteMeal: (MealEntry) -> Unit
 ) {
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(QingLvColors.Background),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 116.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
@@ -141,7 +143,7 @@ fun TodayScreen(
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClick = onOpenQuickAdd)
+                        .bounceClickable(pressedScale = 0.94f, onClick = onOpenQuickAdd)
                         .padding(horizontal = 6.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -167,12 +169,9 @@ fun TodayScreen(
 
         if (isEmpty) {
             item {
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = QingLvColors.CardSurface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shadow(4.dp, RoundedCornerShape(22.dp), ambientColor = Color(0x14000000))
+                CleanCard(
+                    cornerRadius = 22.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier
@@ -268,7 +267,7 @@ private fun TodayHeader(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
                             .background(QingLvColors.VioletSoft)
-                            .clickable(onClick = onJumpToToday)
+                            .bounceClickable(pressedScale = 0.92f, onClick = onJumpToToday)
                             .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
                         Text(
@@ -300,7 +299,7 @@ private fun TodayHeader(
                 .size(48.dp)
                 .clip(CircleShape)
                 .background(QingLvColors.EmblemDark)
-                .clickable(onClick = onEmblemClick),
+                .bounceClickable(pressedScale = 0.90f, onClick = onEmblemClick),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -332,7 +331,7 @@ private fun WeekStrip(
             modifier = Modifier
                 .size(28.dp)
                 .clip(CircleShape)
-                .clickable(onClick = onPreviousWeek),
+                .bounceClickable(pressedScale = 0.86f, onClick = onPreviousWeek),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -351,10 +350,28 @@ private fun WeekStrip(
             weekDates.forEach { date ->
                 val isSelected = date == selectedDate
                 val hasLog = loggedDates.contains(date.format(formatter))
+
+                val circleBg by animateColorAsState(
+                    targetValue = if (isSelected) QingLvColors.VioletPrimary
+                    else QingLvColors.VioletPrimary.copy(alpha = 0f),
+                    animationSpec = tween(220, easing = FastOutSlowInEasing),
+                    label = "dayCircleBg"
+                )
+                val dayTextColor by animateColorAsState(
+                    targetValue = if (isSelected) Color.White else QingLvColors.InkPrimary,
+                    animationSpec = tween(200),
+                    label = "dayTextColor"
+                )
+                val circleScale by animateFloatAsState(
+                    targetValue = if (isSelected) 1.06f else 1f,
+                    animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
+                    label = "dayScale"
+                )
+
                 Column(
                     modifier = Modifier
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable { onSelectDate(date) }
+                        .bounceClickable(pressedScale = 0.90f) { onSelectDate(date) }
                         .padding(horizontal = 2.dp, vertical = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -367,15 +384,19 @@ private fun WeekStrip(
                     Box(
                         modifier = Modifier
                             .size(34.dp)
+                            .graphicsLayer {
+                                scaleX = circleScale
+                                scaleY = circleScale
+                            }
                             .clip(CircleShape)
-                            .background(if (isSelected) QingLvColors.VioletPrimary else Color.Transparent),
+                            .background(circleBg),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = date.dayOfMonth.toString(),
                             fontSize = 14.sp,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                            color = if (isSelected) Color.White else QingLvColors.InkPrimary
+                            color = dayTextColor
                         )
                     }
                     Spacer(modifier = Modifier.height(4.dp))
@@ -385,7 +406,7 @@ private fun WeekStrip(
                             .clip(CircleShape)
                             .background(
                                 if (hasLog && !isSelected) QingLvColors.VioletPrimary.copy(alpha = 0.5f)
-                                else Color.Transparent
+                                else QingLvColors.VioletPrimary.copy(alpha = 0f)
                             )
                     )
                 }
@@ -396,7 +417,7 @@ private fun WeekStrip(
             modifier = Modifier
                 .size(28.dp)
                 .clip(CircleShape)
-                .clickable(enabled = canGoNextWeek, onClick = onNextWeek),
+                .bounceClickable(enabled = canGoNextWeek, pressedScale = 0.86f, onClick = onNextWeek),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -472,7 +493,7 @@ private fun HeroHealthCard(
                         .size(38.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(Color.White.copy(alpha = 0.13f))
-                        .clickable(onClick = onSettingsClick),
+                        .bounceClickable(pressedScale = 0.90f, onClick = onSettingsClick),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -522,28 +543,31 @@ private fun HeroHealthCard(
 
             Spacer(modifier = Modifier.height(22.dp))
 
-            Button(
-                onClick = onPrimaryActionClick,
-                shape = RoundedCornerShape(28.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = QingLvColors.LimeAccent,
-                    contentColor = QingLvColors.InkOnLime
-                ),
+            // Elastic lime pill CTA (zero gray Material ripple)
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(QingLvColors.LimeAccent)
+                    .bounceClickable(pressedScale = 0.96f, onClick = onPrimaryActionClick),
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = "记录今日健康状态",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp)
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "记录今日健康状态",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = QingLvColors.InkOnLime
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = QingLvColors.InkOnLime,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
     }
@@ -577,12 +601,9 @@ private fun SummaryStatsCard(
     totalLoggedDays: Int,
     onWaterClick: () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = QingLvColors.CardSurface,
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(6.dp, RoundedCornerShape(24.dp), ambientColor = Color(0x12000000))
+    CleanCard(
+        cornerRadius = 24.dp,
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
@@ -603,7 +624,7 @@ private fun SummaryStatsCard(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(14.dp))
-                    .clickable(onClick = onWaterClick)
+                    .bounceClickable(pressedScale = 0.92f, onClick = onWaterClick)
             )
             StatColumn(
                 value = streakDays.toString(),
@@ -662,14 +683,11 @@ fun RecordItemCard(
     onClick: () -> Unit = {},
     onDelete: () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = QingLvColors.CardSurface,
+    CleanCard(
+        cornerRadius = 22.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(4.dp, RoundedCornerShape(22.dp), ambientColor = Color(0x10000000))
-            .clip(RoundedCornerShape(22.dp))
-            .clickable(onClick = onClick)
+            .bounceClickable(pressedScale = 0.975f, onClick = onClick)
     ) {
         Row(
             modifier = Modifier
@@ -706,7 +724,13 @@ fun RecordItemCard(
                     color = QingLvColors.InkMuted
                 )
             }
-            IconButton(onClick = onDelete) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .bounceClickable(pressedScale = 0.85f, onClick = onDelete),
+                contentAlignment = Alignment.Center
+            ) {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
                     contentDescription = "删除",

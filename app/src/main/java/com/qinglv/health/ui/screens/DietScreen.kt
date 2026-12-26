@@ -1,7 +1,11 @@
 package com.qinglv.health.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,11 +29,8 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Restaurant
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,7 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -50,6 +50,8 @@ import com.qinglv.health.data.HealthPresets
 import com.qinglv.health.data.MealEntry
 import com.qinglv.health.data.MealType
 import com.qinglv.health.ui.HealthUiState
+import com.qinglv.health.ui.components.CleanCard
+import com.qinglv.health.ui.components.bounceClickable
 import com.qinglv.health.ui.theme.QingLvColors
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -68,13 +70,16 @@ fun DietScreen(
     val totalCarbs = uiState.dayMeals.sumOf { it.carbsG }
     val totalFat = uiState.dayMeals.sumOf { it.fatG }
     val calorieTarget = uiState.goals.dailyCalorieTarget.coerceAtLeast(1)
-    val calorieProgress = (uiState.totalCaloriesIn.toFloat() / calorieTarget).coerceIn(0f, 1f)
+    val rawProgress = (uiState.totalCaloriesIn.toFloat() / calorieTarget).coerceIn(0f, 1f)
+    val animatedProgress by animateFloatAsState(
+        targetValue = rawProgress,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow),
+        label = "calorieProgress"
+    )
     val remaining = (calorieTarget - uiState.totalCaloriesIn).coerceAtLeast(0)
 
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(QingLvColors.Background),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 116.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -105,7 +110,7 @@ fun DietScreen(
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
                         .background(QingLvColors.VioletSoft)
-                        .clickable(onClick = onAddCustomMeal)
+                        .bounceClickable(pressedScale = 0.93f, onClick = onAddCustomMeal)
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -127,7 +132,6 @@ fun DietScreen(
             }
         }
 
-        // Calorie & Macro Plum Card
         item {
             Box(
                 modifier = Modifier
@@ -187,7 +191,7 @@ fun DietScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
                     LinearProgressIndicator(
-                        progress = { calorieProgress },
+                        progress = { animatedProgress },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(10.dp)
@@ -210,14 +214,10 @@ fun DietScreen(
             }
         }
 
-        // Hydration Tracker Card
         item {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = QingLvColors.CardSurface,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .shadow(5.dp, RoundedCornerShape(24.dp), ambientColor = Color(0x12000000))
+            CleanCard(
+                cornerRadius = 24.dp,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
@@ -259,7 +259,7 @@ fun DietScreen(
                                 .size(34.dp)
                                 .clip(CircleShape)
                                 .background(QingLvColors.Background)
-                                .clickable { onAdjustWater(-1) },
+                                .bounceClickable(pressedScale = 0.86f) { onAdjustWater(-1) },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -274,7 +274,7 @@ fun DietScreen(
                                 .size(34.dp)
                                 .clip(CircleShape)
                                 .background(QingLvColors.VioletPrimary)
-                                .clickable { onAdjustWater(1) },
+                                .bounceClickable(pressedScale = 0.86f) { onAdjustWater(1) },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -289,7 +289,6 @@ fun DietScreen(
             }
         }
 
-        // Recently eaten 1-tap reuse chips
         if (uiState.recentMeals.isNotEmpty()) {
             item {
                 Column {
@@ -305,27 +304,25 @@ fun DietScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         uiState.recentMeals.forEach { meal ->
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(QingLvColors.CardSurface)
-                                    .clickable {
-                                        onQuickAddFood(
-                                            meal.mealType,
-                                            meal.name,
-                                            meal.calories,
-                                            meal.proteinG,
-                                            meal.carbsG,
-                                            meal.fatG
-                                        )
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            CleanCard(
+                                cornerRadius = 14.dp,
+                                modifier = Modifier.bounceClickable(pressedScale = 0.94f) {
+                                    onQuickAddFood(
+                                        meal.mealType,
+                                        meal.name,
+                                        meal.calories,
+                                        meal.proteinG,
+                                        meal.carbsG,
+                                        meal.fatG
+                                    )
+                                }
                             ) {
                                 Text(
                                     text = "+ ${meal.name} (${meal.calories}kcal)",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = QingLvColors.InkPrimary
+                                    color = QingLvColors.InkPrimary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                                 )
                             }
                         }
@@ -334,7 +331,6 @@ fun DietScreen(
             }
         }
 
-        // Quick Add Presets
         item {
             Column {
                 Text(
@@ -343,26 +339,18 @@ fun DietScreen(
                     fontWeight = FontWeight.Bold,
                     color = QingLvColors.InkPrimary
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
+                    MealFilterPill(
+                        label = "全部",
                         selected = selectedFilter == null,
-                        onClick = { selectedFilter = null },
-                        label = { Text("全部") },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = QingLvColors.VioletPrimary,
-                            selectedLabelColor = Color.White
-                        )
+                        onClick = { selectedFilter = null }
                     )
                     MealType.entries.forEach { type ->
-                        FilterChip(
+                        MealFilterPill(
+                            label = type.label,
                             selected = selectedFilter == type,
-                            onClick = { selectedFilter = type },
-                            label = { Text(type.label) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = QingLvColors.VioletPrimary,
-                                selectedLabelColor = Color.White
-                            )
+                            onClick = { selectedFilter = type }
                         )
                     }
                 }
@@ -373,12 +361,9 @@ fun DietScreen(
             selectedFilter == null || it.mealType == selectedFilter
         }
         items(filteredFoods) { food ->
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = QingLvColors.CardSurface,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .shadow(3.dp, RoundedCornerShape(20.dp), ambientColor = Color(0x0F000000))
+            CleanCard(
+                cornerRadius = 20.dp,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
@@ -404,7 +389,7 @@ fun DietScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(14.dp))
                             .background(QingLvColors.PeachSoft)
-                            .clickable {
+                            .bounceClickable(pressedScale = 0.92f) {
                                 onQuickAddFood(
                                     food.mealType,
                                     food.name,
@@ -454,6 +439,39 @@ fun DietScreen(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun MealFilterPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val bg by animateColorAsState(
+        targetValue = if (selected) QingLvColors.VioletPrimary else QingLvColors.CardSurface.copy(alpha = 0.85f),
+        animationSpec = tween(200),
+        label = "mealFilterBg"
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) Color.White else QingLvColors.InkSecondary,
+        animationSpec = tween(200),
+        label = "mealFilterText"
+    )
+
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .bounceClickable(pressedScale = 0.92f, onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 7.dp)
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = textColor
+        )
     }
 }
 

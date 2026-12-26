@@ -35,6 +35,8 @@ object QingLvColors {
     val InkSecondary = Color(0xFF5D5B6E)
     val InkMuted = Color(0xFF9391A3)
     val DividerLight = Color(0xFFECEBF4)
+    val CardHairline = Color(0xFFEBE8F7)
+    val GlassCapsuleBg = Color(0xD9FFFFFF)
     val HeroSubtext = Color(0xFFC5BED8)
 }
 

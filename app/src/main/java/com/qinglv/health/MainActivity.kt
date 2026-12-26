@@ -7,21 +7,36 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -56,9 +71,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -72,9 +87,11 @@ import com.qinglv.health.ui.components.ActiveSheet
 import com.qinglv.health.ui.components.AddMealSheet
 import com.qinglv.health.ui.components.AddWeightSheet
 import com.qinglv.health.ui.components.AddWorkoutSheet
+import com.qinglv.health.ui.components.AmbientBlurBackground
 import com.qinglv.health.ui.components.AppUpdateSheet
 import com.qinglv.health.ui.components.GoalsSettingsSheet
 import com.qinglv.health.ui.components.QuickAddHubSheet
+import com.qinglv.health.ui.components.bounceClickable
 import com.qinglv.health.ui.screens.DietScreen
 import com.qinglv.health.ui.screens.TodayScreen
 import com.qinglv.health.ui.screens.TrendsScreen
@@ -130,7 +147,6 @@ private fun QingLvApp(viewModel: HealthViewModel = viewModel()) {
     var currentTab by remember { mutableStateOf(BottomTab.TODAY) }
     var activeSheet by remember { mutableStateOf<ActiveSheet>(ActiveSheet.None) }
 
-    // Silent update check once on launch
     LaunchedEffect(Unit) {
         viewModel.checkForUpdate(silent = true)
     }
@@ -159,7 +175,6 @@ private fun QingLvApp(viewModel: HealthViewModel = viewModel()) {
         }
     }
 
-    // SAF JSON Backup Export Launcher
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -178,7 +193,6 @@ private fun QingLvApp(viewModel: HealthViewModel = viewModel()) {
         }
     }
 
-    // SAF JSON Backup Import Launcher
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -202,19 +216,21 @@ private fun QingLvApp(viewModel: HealthViewModel = viewModel()) {
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(QingLvColors.Background)
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Soft Gaussian-blurred pastel ambient background
+        AmbientBlurBackground()
+
         // Full-bleed scrolling screen content
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
         ) {
-            // Subtle floating timer banner when running on another tab
-            AnimatedVisibility(visible = uiState.timerIsRunning && currentTab != BottomTab.WORKOUT) {
+            AnimatedVisibility(
+                visible = uiState.timerIsRunning && currentTab != BottomTab.WORKOUT,
+                enter = fadeIn(tween(220)) + slideInVertically(tween(260)) { -it / 2 },
+                exit = fadeOut(tween(180)) + slideOutVertically(tween(200)) { -it / 2 }
+            ) {
                 val mins = uiState.timerElapsedSeconds / 60
                 val secs = uiState.timerElapsedSeconds % 60
                 Row(
@@ -223,7 +239,7 @@ private fun QingLvApp(viewModel: HealthViewModel = viewModel()) {
                         .padding(horizontal = 20.dp, vertical = 6.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(QingLvColors.PlumHeroStart)
-                        .clickable { currentTab = BottomTab.WORKOUT }
+                        .bounceClickable(pressedScale = 0.97f) { currentTab = BottomTab.WORKOUT }
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
@@ -252,8 +268,23 @@ private fun QingLvApp(viewModel: HealthViewModel = viewModel()) {
                 }
             }
 
-            Box(modifier = Modifier.weight(1f)) {
-                when (currentTab) {
+            // Smooth animated tab transitions
+            AnimatedContent(
+                targetState = currentTab,
+                modifier = Modifier.weight(1f),
+                transitionSpec = {
+                    val forward = targetState.ordinal > initialState.ordinal
+                    val slideOffset: (Int) -> Int = { width -> if (forward) width / 12 else -width / 12 }
+                    (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                        slideInHorizontally(tween(260, easing = FastOutSlowInEasing), slideOffset))
+                        .togetherWith(
+                            fadeOut(tween(170, easing = FastOutSlowInEasing)) +
+                                slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { -slideOffset(it) }
+                        )
+                },
+                label = "tabTransition"
+            ) { tab ->
+                when (tab) {
                     BottomTab.TODAY -> TodayScreen(
                         uiState = uiState,
                         onSelectDate = viewModel::selectDate,
@@ -326,21 +357,21 @@ private fun QingLvApp(viewModel: HealthViewModel = viewModel()) {
             }
         }
 
-        // Bottom safe-area gradient fade-out scrim + Snackbar + floating compact capsule tab bar
+        // Bottom safe-area gradient fade-out scrim + Snackbar + floating frosted capsule tab bar
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        0.38f to QingLvColors.Background.copy(alpha = 0.78f),
-                        0.72f to QingLvColors.Background.copy(alpha = 0.96f),
+                        0.0f to QingLvColors.Background.copy(alpha = 0f),
+                        0.36f to QingLvColors.Background.copy(alpha = 0.72f),
+                        0.72f to QingLvColors.Background.copy(alpha = 0.94f),
                         1.0f to QingLvColors.Background
                     )
                 )
                 .navigationBarsPadding()
-                .padding(start = 22.dp, end = 22.dp, top = 26.dp, bottom = 10.dp),
+                .padding(start = 22.dp, end = 22.dp, top = 28.dp, bottom = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             SnackbarHost(
@@ -456,68 +487,105 @@ private fun FloatingCapsuleTabBar(
     currentTab: BottomTab,
     onSelectTab: (BottomTab) -> Unit
 ) {
+    val tabs = BottomTab.entries
+    val selectedIndex = tabs.indexOf(currentTab).coerceAtLeast(0)
+
     Surface(
         shape = RoundedCornerShape(30.dp),
-        color = QingLvColors.CardSurface.copy(alpha = 0.96f),
-        border = BorderStroke(1.dp, QingLvColors.DividerLight.copy(alpha = 0.85f)),
+        color = QingLvColors.GlassCapsuleBg,
+        shadowElevation = 0.dp,
+        tonalElevation = 0.dp,
+        border = BorderStroke(
+            width = 1.dp,
+            brush = Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.95f),
+                    QingLvColors.CardHairline
+                )
+            )
+        ),
         modifier = Modifier
             .fillMaxWidth()
             .height(58.dp)
-            .shadow(
-                elevation = 16.dp,
-                shape = RoundedCornerShape(30.dp),
-                ambientColor = Color(0x1F2D2742),
-                spotColor = Color(0x262D2742)
-            )
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 6.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 6.dp, vertical = 5.dp)
         ) {
-            BottomTab.entries.forEach { tab ->
-                val selected = tab == currentTab
-                val pillColor by animateColorAsState(
-                    targetValue = if (selected) QingLvColors.VioletSoft else Color.Transparent,
-                    label = "tabPillColor"
-                )
-                val contentColor by animateColorAsState(
-                    targetValue = if (selected) QingLvColors.VioletPrimary else QingLvColors.InkMuted,
-                    label = "tabContentColor"
-                )
+            val slotWidth = maxWidth / tabs.size
+            val indicatorOffset by animateDpAsState(
+                targetValue = slotWidth * selectedIndex,
+                animationSpec = spring(
+                    dampingRatio = 0.74f,
+                    stiffness = Spring.StiffnessMediumLow
+                ),
+                label = "capsuleIndicatorOffset"
+            )
 
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxSize()
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(pillColor)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { onSelectTab(tab) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+            // Silky spring-gliding active pill (no gray flash!)
+            Box(
+                modifier = Modifier
+                    .offset(x = indicatorOffset)
+                    .width(slotWidth)
+                    .fillMaxHeight()
+                    .padding(horizontal = 2.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(QingLvColors.VioletSoft)
+            )
+
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                tabs.forEach { tab ->
+                    val selected = tab == currentTab
+                    val contentColor by animateColorAsState(
+                        targetValue = if (selected) QingLvColors.VioletPrimary else QingLvColors.InkMuted,
+                        animationSpec = tween(220, easing = FastOutSlowInEasing),
+                        label = "tabContentColor"
+                    )
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected) 1.08f else 1f,
+                        animationSpec = spring(
+                            dampingRatio = 0.58f,
+                            stiffness = Spring.StiffnessMedium
+                        ),
+                        label = "tabIconScale"
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(24.dp))
+                            .bounceClickable(pressedScale = 0.90f) { onSelectTab(tab) },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                            contentDescription = tab.label,
-                            tint = contentColor,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = tab.label,
-                            fontSize = 10.sp,
-                            lineHeight = 12.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = contentColor
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                contentDescription = tab.label,
+                                tint = contentColor,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    }
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = tab.label,
+                                fontSize = 10.sp,
+                                lineHeight = 12.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = contentColor
+                            )
+                        }
                     }
                 }
             }

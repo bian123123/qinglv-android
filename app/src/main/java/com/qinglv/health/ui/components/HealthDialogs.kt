@@ -187,7 +187,7 @@ private fun QuickActionTile(
         modifier = modifier
             .clip(RoundedCornerShape(20.dp))
             .background(QingLvColors.Background)
-            .clickable(onClick = onClick)
+            .bounceClickable(onClick = onClick)
             .padding(16.dp)
     ) {
         Box(
@@ -931,7 +931,7 @@ fun GoalsSettingsSheet(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
                     .background(QingLvColors.Background)
-                    .clickable(enabled = updateState !is UpdateState.Checking, onClick = onCheckUpdate)
+                    .bounceClickable(enabled = updateState !is UpdateState.Checking, onClick = onCheckUpdate)
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -1175,24 +1175,20 @@ fun PrimaryLimeButton(
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(28.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = QingLvColors.LimeAccent,
-            contentColor = QingLvColors.InkOnLime,
-            disabledContainerColor = QingLvColors.DividerLight,
-            disabledContentColor = QingLvColors.InkMuted
-        ),
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(52.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .background(if (enabled) QingLvColors.LimeAccent else QingLvColors.DividerLight)
+            .bounceClickable(enabled = enabled, pressedScale = 0.96f, onClick = onClick),
+        contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
             fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.SemiBold,
+            color = if (enabled) QingLvColors.InkOnLime else QingLvColors.InkMuted
         )
     }
 }

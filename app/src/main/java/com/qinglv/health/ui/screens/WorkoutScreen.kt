@@ -1,7 +1,9 @@
 package com.qinglv.health.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,17 +26,14 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RestartAlt
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -45,6 +44,8 @@ import com.qinglv.health.data.PresetWorkout
 import com.qinglv.health.data.WorkoutCategory
 import com.qinglv.health.data.WorkoutEntry
 import com.qinglv.health.ui.HealthUiState
+import com.qinglv.health.ui.components.CleanCard
+import com.qinglv.health.ui.components.bounceClickable
 import com.qinglv.health.ui.theme.QingLvColors
 import java.util.Locale
 
@@ -65,9 +66,7 @@ fun WorkoutScreen(
     val isRunning = uiState.timerIsRunning
 
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(QingLvColors.Background),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 116.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -98,7 +97,7 @@ fun WorkoutScreen(
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
                         .background(QingLvColors.VioletSoft)
-                        .clickable(onClick = onAddCustomWorkout)
+                        .bounceClickable(pressedScale = 0.93f, onClick = onAddCustomWorkout)
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -120,7 +119,6 @@ fun WorkoutScreen(
             }
         }
 
-        // Background-safe Live Workout Timer Hero Card
         item {
             val mins = elapsedSeconds / 60
             val secs = elapsedSeconds % 60
@@ -195,56 +193,71 @@ fun WorkoutScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Button(
-                            onClick = onToggleTimer,
-                            shape = RoundedCornerShape(24.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = QingLvColors.LimeAccent,
-                                contentColor = QingLvColors.InkOnLime
-                            ),
+                        Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(QingLvColors.LimeAccent)
+                                .bounceClickable(pressedScale = 0.96f, onClick = onToggleTimer),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = if (isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (isRunning) "暂停" else if (elapsedSeconds > 0) "继续" else "开始计时",
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = if (isRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    tint = QingLvColors.InkOnLime,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (isRunning) "暂停" else if (elapsedSeconds > 0) "继续" else "开始计时",
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = QingLvColors.InkOnLime
+                                )
+                            }
                         }
 
                         if (elapsedSeconds > 0) {
-                            OutlinedButton(
-                                onClick = onFinishTimer,
+                            Surface(
                                 shape = RoundedCornerShape(24.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                                modifier = Modifier.height(48.dp)
+                                color = Color.White.copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .bounceClickable(pressedScale = 0.94f, onClick = onFinishTimer)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = "完成并记录",
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("完成")
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "完成并记录",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("完成", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                }
                             }
 
-                            OutlinedButton(
-                                onClick = onResetTimer,
+                            Surface(
                                 shape = RoundedCornerShape(24.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = QingLvColors.HeroSubtext),
-                                modifier = Modifier.height(48.dp)
+                                color = Color.White.copy(alpha = 0.08f),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .bounceClickable(pressedScale = 0.90f, onClick = onResetTimer)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.RestartAlt,
-                                    contentDescription = "重置",
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.RestartAlt,
+                                        contentDescription = "重置",
+                                        tint = QingLvColors.HeroSubtext,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -311,13 +324,22 @@ private fun PresetWorkoutCard(
     onSelectForTimer: () -> Unit,
     onQuickLog: () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = QingLvColors.CardSurface,
+    val iconBg by animateColorAsState(
+        targetValue = if (isSelected) QingLvColors.VioletPrimary else QingLvColors.MintSoft,
+        animationSpec = tween(220),
+        label = "presetIconBg"
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (isSelected) Color.White else QingLvColors.MintInk,
+        animationSpec = tween(220),
+        label = "presetIconTint"
+    )
+
+    CleanCard(
+        cornerRadius = 22.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(4.dp, RoundedCornerShape(22.dp), ambientColor = Color(0x10000000))
-            .clickable(onClick = onSelectForTimer)
+            .bounceClickable(pressedScale = 0.975f, onClick = onSelectForTimer)
     ) {
         Row(
             modifier = Modifier
@@ -329,13 +351,13 @@ private fun PresetWorkoutCard(
                 modifier = Modifier
                     .size(46.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(if (isSelected) QingLvColors.VioletPrimary else QingLvColors.MintSoft),
+                    .background(iconBg),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.DirectionsRun,
                     contentDescription = null,
-                    tint = if (isSelected) Color.White else QingLvColors.MintInk,
+                    tint = iconTint,
                     modifier = Modifier.size(24.dp)
                 )
             }
@@ -358,7 +380,7 @@ private fun PresetWorkoutCard(
                 modifier = Modifier
                     .clip(RoundedCornerShape(14.dp))
                     .background(QingLvColors.VioletSoft)
-                    .clickable(onClick = onQuickLog)
+                    .bounceClickable(pressedScale = 0.92f, onClick = onQuickLog)
                     .padding(horizontal = 12.dp, vertical = 7.dp)
             ) {
                 Text(

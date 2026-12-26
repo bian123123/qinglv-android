@@ -1,8 +1,9 @@
 package com.qinglv.health.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +23,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.MonitorWeight
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,7 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -48,6 +47,8 @@ import com.qinglv.health.data.WeightConverter
 import com.qinglv.health.data.WeightEntry
 import com.qinglv.health.data.WeightUnit
 import com.qinglv.health.ui.HealthUiState
+import com.qinglv.health.ui.components.CleanCard
+import com.qinglv.health.ui.components.bounceClickable
 import com.qinglv.health.ui.theme.QingLvColors
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -89,9 +90,7 @@ fun TrendsScreen(
     }
 
     LazyColumn(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(QingLvColors.Background),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 116.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -122,19 +121,16 @@ fun TrendsScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Instant global kg <-> 斤 switcher
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(QingLvColors.CardSurface)
-                            .clickable(onClick = onToggleWeightUnit)
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    CleanCard(
+                        cornerRadius = 16.dp,
+                        modifier = Modifier.bounceClickable(pressedScale = 0.92f, onClick = onToggleWeightUnit)
                     ) {
                         Text(
                             text = if (unit == WeightUnit.KG) "kg ⇄ 斤" else "斤 ⇄ kg",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = QingLvColors.InkSecondary
+                            color = QingLvColors.InkSecondary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                         )
                     }
 
@@ -142,7 +138,7 @@ fun TrendsScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(16.dp))
                             .background(QingLvColors.VioletSoft)
-                            .clickable(onClick = onAddWeight)
+                            .bounceClickable(pressedScale = 0.92f, onClick = onAddWeight)
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -165,7 +161,6 @@ fun TrendsScreen(
             }
         }
 
-        // Current Weight + BMI + Goal Hero Card
         item {
             Box(
                 modifier = Modifier
@@ -238,14 +233,10 @@ fun TrendsScreen(
             }
         }
 
-        // Smooth Weight Trend Line Chart Card with 7天 / 30天 / 全部 switcher
         item {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = QingLvColors.CardSurface,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .shadow(5.dp, RoundedCornerShape(24.dp), ambientColor = Color(0x12000000))
+            CleanCard(
+                cornerRadius = 24.dp,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier
@@ -266,18 +257,28 @@ fun TrendsScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             TrendRange.entries.forEach { range ->
                                 val active = range == selectedRange
+                                val chipBg by animateColorAsState(
+                                    targetValue = if (active) QingLvColors.VioletPrimary else QingLvColors.Background,
+                                    animationSpec = tween(200),
+                                    label = "rangeBg"
+                                )
+                                val chipText by animateColorAsState(
+                                    targetValue = if (active) Color.White else QingLvColors.InkMuted,
+                                    animationSpec = tween(200),
+                                    label = "rangeText"
+                                )
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(if (active) QingLvColors.VioletPrimary else QingLvColors.Background)
-                                        .clickable { selectedRange = range }
+                                        .background(chipBg)
+                                        .bounceClickable(pressedScale = 0.92f) { selectedRange = range }
                                         .padding(horizontal = 10.dp, vertical = 4.dp)
                                 ) {
                                     Text(
                                         text = range.label,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (active) Color.White else QingLvColors.InkMuted
+                                        color = chipText
                                     )
                                 }
                             }
@@ -295,16 +296,12 @@ fun TrendsScreen(
             }
         }
 
-        // Cumulative Overview Card
         item {
             val totalMinutes = uiState.allWorkouts.sumOf { it.durationMinutes }
             val totalBurned = uiState.allWorkouts.sumOf { it.caloriesBurned }
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = QingLvColors.CardSurface,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .shadow(4.dp, RoundedCornerShape(24.dp), ambientColor = Color(0x10000000))
+            CleanCard(
+                cornerRadius = 24.dp,
+                modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier
@@ -355,12 +352,9 @@ fun TrendsScreen(
 
         if (uiState.allWeights.isEmpty()) {
             item {
-                Surface(
-                    shape = RoundedCornerShape(22.dp),
-                    color = QingLvColors.CardSurface,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shadow(4.dp, RoundedCornerShape(22.dp), ambientColor = Color(0x10000000))
+                CleanCard(
+                    cornerRadius = 22.dp,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier
