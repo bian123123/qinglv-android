@@ -46,6 +46,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,12 +65,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.qinglv.health.data.AppUpdater
 import com.qinglv.health.data.WeightConverter
 import com.qinglv.health.ui.HealthViewModel
 import com.qinglv.health.ui.components.ActiveSheet
 import com.qinglv.health.ui.components.AddMealSheet
 import com.qinglv.health.ui.components.AddWeightSheet
 import com.qinglv.health.ui.components.AddWorkoutSheet
+import com.qinglv.health.ui.components.AppUpdateSheet
 import com.qinglv.health.ui.components.GoalsSettingsSheet
 import com.qinglv.health.ui.components.QuickAddHubSheet
 import com.qinglv.health.ui.screens.DietScreen
@@ -126,6 +129,11 @@ private fun QingLvApp(viewModel: HealthViewModel = viewModel()) {
 
     var currentTab by remember { mutableStateOf(BottomTab.TODAY) }
     var activeSheet by remember { mutableStateOf<ActiveSheet>(ActiveSheet.None) }
+
+    // Silent update check once on launch
+    LaunchedEffect(Unit) {
+        viewModel.checkForUpdate(silent = true)
+    }
 
     fun showUndoSnackbar(message: String) {
         scope.launch {
@@ -408,6 +416,7 @@ private fun QingLvApp(viewModel: HealthViewModel = viewModel()) {
 
         is ActiveSheet.GoalsSettings -> GoalsSettingsSheet(
             currentGoals = uiState.goals,
+            updateState = uiState.updateState,
             onDismiss = { activeSheet = ActiveSheet.None },
             onSave = viewModel::updateGoals,
             onExportBackup = {
@@ -418,11 +427,28 @@ private fun QingLvApp(viewModel: HealthViewModel = viewModel()) {
             onImportBackup = {
                 activeSheet = ActiveSheet.None
                 importLauncher.launch(arrayOf("application/json", "*/*"))
+            },
+            onCheckUpdate = {
+                viewModel.checkForUpdate(silent = false) { msg ->
+                    activeSheet = ActiveSheet.None
+                    showInfoSnackbar(msg)
+                }
             }
         )
 
         is ActiveSheet.None -> Unit
     }
+
+    AppUpdateSheet(
+        updateState = uiState.updateState,
+        onStartDownload = { info ->
+            activeSheet = ActiveSheet.None
+            viewModel.startDownloadAndInstall(info)
+        },
+        onRetryInstall = viewModel::retryInstall,
+        onOpenInBrowser = { url -> AppUpdater.openInBrowser(context, url) },
+        onDismiss = viewModel::dismissUpdateDialog
+    )
 }
 
 @Composable

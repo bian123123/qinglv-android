@@ -3,11 +3,15 @@ package com.qinglv.health.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.qinglv.health.BuildConfig
+import com.qinglv.health.data.AppUpdateInfo
+import com.qinglv.health.data.AppUpdater
 import com.qinglv.health.data.HealthPresets
 import com.qinglv.health.data.HealthRepository
 import com.qinglv.health.data.MealEntry
 import com.qinglv.health.data.MealType
 import com.qinglv.health.data.PresetWorkout
+import com.qinglv.health.data.UpdateState
 import com.qinglv.health.data.UserGoals
 import com.qinglv.health.data.WeightEntry
 import com.qinglv.health.data.WeightUnit
@@ -49,7 +53,9 @@ data class HealthUiState(
     // Background-safe workout timer state
     val activeTimerPreset: PresetWorkout = HealthPresets.workouts.first(),
     val timerIsRunning: Boolean = false,
-    val timerElapsedSeconds: Int = 0
+    val timerElapsedSeconds: Int = 0,
+    // In-app update state
+    val updateState: UpdateState = UpdateState.Idle
 ) {
     val isTodaySelected: Boolean
         get() = selectedDate == LocalDate.now()
@@ -370,6 +376,85 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
             withContext(Dispatchers.Main) {
                 onResult(ok)
             }
+        }
+    }
+
+    // --- In-app Update ---
+
+    fun checkForUpdate(silent: Boolean = false, onManualMessage: ((String) -> Unit)? = null) {
+        if (_uiState.value.updateState is UpdateState.Checking ||
+            _uiState.value.updateState is UpdateState.Downloading
+        ) return
+
+        if (!silent) {
+            _uiState.update { it.copy(updateState = UpdateState.Checking) }
+        }
+        viewModelScope.launch {
+            val result = AppUpdater.checkForUpdate(BuildConfig.VERSION_CODE)
+            result.onSuccess { info ->
+                if (info != null) {
+                    _uiState.update { it.copy(updateState = UpdateState.Available(info)) }
+                } else {
+                    _uiState.update { it.copy(updateState = if (silent) UpdateState.Idle else UpdateState.UpToDate) }
+                    if (!silent) onManualMessage?.invoke("当前已是最新版本 v${BuildConfig.VERSION_NAME}")
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(updateState = UpdateState.Idle) }
+                if (!silent) {
+                    onManualMessage?.invoke(err.message ?: "检查更新失败，请检查网络")
+                }
+            }
+        }
+    }
+
+    fun startDownloadAndInstall(info: AppUpdateInfo) {
+        if (_uiState.value.updateState is UpdateState.Downloading) return
+        _uiState.update { it.copy(updateState = UpdateState.Downloading(info, 0)) }
+        viewModelScope.launch {
+            val result = AppUpdater.downloadAndVerifyApk(
+                context = getApplication(),
+                info = info,
+                onProgress = { pct ->
+                    _uiState.update { it.copy(updateState = UpdateState.Downloading(info, pct)) }
+                }
+            )
+            result.onSuccess { apkFile ->
+                val launched = AppUpdater.triggerInstall(getApplication(), apkFile)
+                _uiState.update {
+                    it.copy(
+                        updateState = UpdateState.ReadyToInstall(
+                            info = info,
+                            apkFile = apkFile,
+                            needsPermissionHint = !launched
+                        )
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        updateState = UpdateState.Error(
+                            message = err.message ?: "下载失败，请稍后重试",
+                            info = info
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun retryInstall() {
+        val current = _uiState.value.updateState
+        if (current is UpdateState.ReadyToInstall) {
+            val launched = AppUpdater.triggerInstall(getApplication(), current.apkFile)
+            _uiState.update {
+                it.copy(updateState = current.copy(needsPermissionHint = !launched))
+            }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        if (_uiState.value.updateState !is UpdateState.Downloading) {
+            _uiState.update { it.copy(updateState = UpdateState.Idle) }
         }
     }
 

@@ -28,19 +28,23 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.MonitorWeight
 import androidx.compose.material.icons.rounded.Restaurant
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,13 +55,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.qinglv.health.BuildConfig
+import com.qinglv.health.data.AppUpdateInfo
 import com.qinglv.health.data.MealEntry
 import com.qinglv.health.data.MealType
+import com.qinglv.health.data.UpdateState
 import com.qinglv.health.data.UserGoals
 import com.qinglv.health.data.WeightConverter
 import com.qinglv.health.data.WeightEntry
@@ -672,10 +680,12 @@ fun AddMealSheet(
 @Composable
 fun GoalsSettingsSheet(
     currentGoals: UserGoals,
+    updateState: UpdateState,
     onDismiss: () -> Unit,
     onSave: (UserGoals) -> Unit,
     onExportBackup: () -> Unit,
-    onImportBackup: () -> Unit
+    onImportBackup: () -> Unit,
+    onCheckUpdate: () -> Unit
 ) {
     var selectedUnit by remember { mutableStateOf(currentGoals.weightUnit) }
     var heightText by remember { mutableStateOf(String.format(Locale.US, "%.0f", currentGoals.heightCm)) }
@@ -708,7 +718,7 @@ fun GoalsSettingsSheet(
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "自定义每日目标、体重单位与本地备份",
+                text = "自定义每日目标、体重单位、备份与版本更新",
                 fontSize = 13.sp,
                 color = QingLvColors.InkMuted
             )
@@ -908,6 +918,251 @@ fun GoalsSettingsSheet(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("恢复数据", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+            HorizontalDivider(color = QingLvColors.DividerLight)
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // App Version & In-App Update Check
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(QingLvColors.Background)
+                    .clickable(enabled = updateState !is UpdateState.Checking, onClick = onCheckUpdate)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.SystemUpdate,
+                        contentDescription = null,
+                        tint = QingLvColors.VioletPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "检查新版本",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = QingLvColors.InkPrimary
+                        )
+                        Text(
+                            text = "当前版本 v${BuildConfig.VERSION_NAME}",
+                            fontSize = 12.sp,
+                            color = QingLvColors.InkMuted
+                        )
+                    }
+                }
+
+                if (updateState is UpdateState.Checking) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = QingLvColors.VioletPrimary
+                    )
+                } else {
+                    Text(
+                        text = if (updateState is UpdateState.UpToDate) "已是最新" else "立即检查 ›",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = QingLvColors.VioletPrimary
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppUpdateSheet(
+    updateState: UpdateState,
+    onStartDownload: (AppUpdateInfo) -> Unit,
+    onRetryInstall: () -> Unit,
+    onOpenInBrowser: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val info = when (updateState) {
+        is UpdateState.Available -> updateState.info
+        is UpdateState.Downloading -> updateState.info
+        is UpdateState.ReadyToInstall -> updateState.info
+        is UpdateState.Error -> updateState.info ?: return
+        else -> return
+    }
+
+    val isDownloading = updateState is UpdateState.Downloading
+    val sizeMb = if (info.sizeBytes > 0L) {
+        String.format(Locale.US, "%.1f MB", info.sizeBytes / (1024f * 1024f))
+    } else {
+        ""
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = { if (!isDownloading) onDismiss() },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = QingLvColors.CardSurface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 8.dp)
+                .padding(bottom = 28.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(QingLvColors.PlumHeroStart)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = "NEW v${info.versionName}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = QingLvColors.LimeAccent
+                    )
+                }
+                if (sizeMb.isNotBlank()) {
+                    Text(
+                        text = "安装包 $sizeMb",
+                        fontSize = 12.sp,
+                        color = QingLvColors.InkMuted
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "发现轻律新版本",
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Bold,
+                color = QingLvColors.InkPrimary
+            )
+
+            if (info.releaseNotes.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(QingLvColors.Background)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    info.releaseNotes.forEach { line ->
+                        Text(
+                            text = "• $line",
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                            color = QingLvColors.InkSecondary
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            when (updateState) {
+                is UpdateState.Available -> {
+                    PrimaryLimeButton(
+                        text = "立即下载并安装",
+                        onClick = { onStartDownload(info) }
+                    )
+                }
+
+                is UpdateState.Downloading -> {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "正在下载并校验安装包...",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = QingLvColors.InkPrimary
+                            )
+                            Text(
+                                text = "${updateState.progressPercent}%",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = QingLvColors.VioletPrimary
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LinearProgressIndicator(
+                            progress = { updateState.progressPercent / 100f },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(10.dp)
+                                .clip(RoundedCornerShape(5.dp)),
+                            color = QingLvColors.VioletPrimary,
+                            trackColor = QingLvColors.VioletSoft,
+                            strokeCap = StrokeCap.Round
+                        )
+                    }
+                }
+
+                is UpdateState.ReadyToInstall -> {
+                    if (updateState.needsPermissionHint) {
+                        Text(
+                            text = "请在系统设置中允许「轻律」安装应用，授权后返回点击下方按钮即可安装。",
+                            fontSize = 12.sp,
+                            color = QingLvColors.PeachInk,
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        )
+                    }
+                    PrimaryLimeButton(
+                        text = if (updateState.needsPermissionHint) "已授权，立即安装" else "立即安装 v${info.versionName}",
+                        onClick = onRetryInstall
+                    )
+                }
+
+                is UpdateState.Error -> {
+                    Text(
+                        text = updateState.message,
+                        fontSize = 13.sp,
+                        color = QingLvColors.PeachInk,
+                        modifier = Modifier.padding(bottom = 12.dp)
+                    )
+                    PrimaryLimeButton(
+                        text = "重新下载",
+                        onClick = { onStartDownload(info) }
+                    )
+                }
+
+                else -> Unit
+            }
+
+            if (!isDownloading) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    TextButton(onClick = { onOpenInBrowser(info.downloadPageUrl) }) {
+                        Text(
+                            text = "在浏览器打开下载页",
+                            fontSize = 13.sp,
+                            color = QingLvColors.VioletPrimary
+                        )
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text(
+                            text = "稍后再说",
+                            fontSize = 13.sp,
+                            color = QingLvColors.InkMuted
+                        )
+                    }
                 }
             }
         }
