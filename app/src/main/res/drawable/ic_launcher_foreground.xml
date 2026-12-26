@@ -1,0 +1,16 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimalist lime-chartreuse leaf/pulse emblem -->
+    <path
+        android:fillColor="#C8EE6D"
+        android:pathData="M54,32 C66,32 74,42 74,54 C74,66 64,76 54,76 C44,76 34,66 34,54 C34,42 42,32 54,32 Z M54,40 C47,40 42,46 42,54 C42,61 47,68 54,68 C61,68 66,61 66,54 C66,46 61,40 54,40 Z" />
+    <path
+        android:strokeColor="#C8EE6D"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M43,55 L50,55 L53,46 L57,62 L60,55 L65,55" />
+</vector>
