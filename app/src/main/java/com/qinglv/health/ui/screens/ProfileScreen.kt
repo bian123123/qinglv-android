@@ -18,13 +18,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material.icons.rounded.Upload
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -42,14 +39,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qinglv.health.BuildConfig
-import com.qinglv.health.data.ThemeMode
-import com.qinglv.health.data.UpdateState
 import com.qinglv.health.data.WeightConverter
-import com.qinglv.health.data.WeightUnit
 import com.qinglv.health.ui.HealthUiState
 import com.qinglv.health.ui.components.AvatarBadge
 import com.qinglv.health.ui.components.CleanCard
-import com.qinglv.health.ui.components.SoftChip
 import com.qinglv.health.ui.components.bounceClickable
 import com.qinglv.health.ui.theme.QingLvColors
 import java.util.Locale
@@ -60,11 +53,7 @@ fun ProfileScreen(
     onEditProfile: () -> Unit,
     onOpenGoals: () -> Unit,
     onOpenReminders: () -> Unit,
-    onSelectThemeMode: (ThemeMode) -> Unit,
-    onSelectWeightUnit: (WeightUnit) -> Unit,
-    onExportBackup: () -> Unit,
-    onImportBackup: () -> Unit,
-    onCheckUpdate: () -> Unit
+    onOpenSettings: () -> Unit
 ) {
     val goals = uiState.goals
     val unit = uiState.weightUnit
@@ -79,22 +68,12 @@ fun ProfileScreen(
     ) {
         // Page Header
         item {
-            Column {
-                Text(
-                    text = "PROFILE · 轻律我的",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 1.sp,
-                    color = QingLvColors.VioletPrimary
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "我的",
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = QingLvColors.InkPrimary
-                )
-            }
+            Text(
+                text = "我的",
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                color = QingLvColors.InkPrimary
+            )
         }
 
         // Signature Plum Profile Hero Card
@@ -220,70 +199,7 @@ fun ProfileScreen(
             }
         }
 
-        // Quick Appearance & Weight Unit Card
-        item {
-            CleanCard(
-                cornerRadius = 24.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Column {
-                        Text(
-                            text = "外观主题",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = QingLvColors.InkPrimary
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            ThemeMode.entries.forEach { mode ->
-                                SoftChip(
-                                    label = mode.label,
-                                    selected = mode == goals.themeMode,
-                                    onClick = { onSelectThemeMode(mode) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    }
-
-                    HorizontalDivider(color = QingLvColors.DividerLight)
-
-                    Column {
-                        Text(
-                            text = "全局体重单位",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = QingLvColors.InkPrimary
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            WeightUnit.entries.forEach { wUnit ->
-                                SoftChip(
-                                    label = wUnit.label,
-                                    selected = wUnit == goals.weightUnit,
-                                    onClick = { onSelectWeightUnit(wUnit) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Settings & Tools Menu Card
+        // Core Menu Card
         item {
             CleanCard(
                 cornerRadius = 24.dp,
@@ -315,87 +231,13 @@ fun ProfileScreen(
                     HorizontalDivider(color = QingLvColors.DividerLight)
 
                     ProfileMenuRow(
-                        icon = Icons.Rounded.Upload,
+                        icon = Icons.Rounded.Settings,
                         iconBg = QingLvColors.SkySoft,
                         iconTint = QingLvColors.SkyInk,
-                        title = "导出本地 JSON 备份",
-                        subtitle = "保存全部历史记录到手机文件",
-                        onClick = onExportBackup
+                        title = "设置",
+                        subtitle = "触感震动、外观主题、单位、隐私锁与数据备份",
+                        onClick = onOpenSettings
                     )
-                    HorizontalDivider(color = QingLvColors.DividerLight)
-
-                    ProfileMenuRow(
-                        icon = Icons.Rounded.Download,
-                        iconBg = QingLvColors.PeachSoft,
-                        iconTint = QingLvColors.PeachInk,
-                        title = "从备份恢复数据",
-                        subtitle = "换机或重装后一键导入恢复",
-                        onClick = onImportBackup
-                    )
-                    HorizontalDivider(color = QingLvColors.DividerLight)
-
-                    // Check Update Row
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .bounceClickable(
-                                enabled = uiState.updateState !is UpdateState.Checking,
-                                pressedScale = 0.98f,
-                                onClick = onCheckUpdate
-                            )
-                            .padding(vertical = 13.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(QingLvColors.VioletSoft),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SystemUpdate,
-                                contentDescription = null,
-                                tint = QingLvColors.VioletPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "检查新版本",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = QingLvColors.InkPrimary
-                            )
-                            Text(
-                                text = "当前版本 v${BuildConfig.VERSION_NAME}",
-                                fontSize = 12.sp,
-                                color = QingLvColors.InkMuted
-                            )
-                        }
-                        if (uiState.updateState is UpdateState.Checking) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = QingLvColors.VioletPrimary
-                            )
-                        } else {
-                            Text(
-                                text = if (uiState.updateState is UpdateState.UpToDate) "已是最新" else "检查",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = QingLvColors.VioletPrimary
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = QingLvColors.InkMuted,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
                 }
             }
         }

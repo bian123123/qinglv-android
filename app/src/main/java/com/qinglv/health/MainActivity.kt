@@ -1,11 +1,16 @@
 package com.qinglv.health
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import android.view.WindowManager
+import com.qinglv.health.data.PrivacySettings
+import androidx.fragment.app.FragmentActivity
+import androidx.activity.viewModels
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -19,8 +24,10 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -28,10 +35,10 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -40,12 +47,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.haze
+import dev.chrisbanes.haze.hazeChild
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.DirectionsRun
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
@@ -58,6 +71,8 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
@@ -87,8 +102,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.qinglv.health.data.AppUpdater
+import com.qinglv.health.data.BackupPreview
+import com.qinglv.health.data.EncryptedBackup
+import com.qinglv.health.widget.QingLvWidgetProvider
 import com.qinglv.health.data.MealType
 import com.qinglv.health.data.ThemeMode
 import com.qinglv.health.data.WeightConverter
@@ -101,7 +118,11 @@ import com.qinglv.health.ui.components.AddWorkoutSheet
 import com.qinglv.health.ui.components.AmbientBlurBackground
 import com.qinglv.health.ui.components.AppUpdateSheet
 import com.qinglv.health.ui.components.DailyStatusSheet
-import com.qinglv.health.ui.components.FoodLibrarySheet
+import com.qinglv.health.ui.components.EnhancedFoodLibrarySheet
+import com.qinglv.health.ui.components.BackupPasswordDialog
+import com.qinglv.health.ui.components.LocalPrivacyScreenLocked
+import com.qinglv.health.ui.components.PrivacyGate
+import com.qinglv.health.ui.components.PrivacySettingsDialog
 import com.qinglv.health.ui.components.GoalsSettingsSheet
 import com.qinglv.health.ui.components.ProfileEditSheet
 import com.qinglv.health.ui.components.QuickAddHubSheet
@@ -110,6 +131,7 @@ import com.qinglv.health.ui.components.bounceClickable
 import com.qinglv.health.ui.screens.DietScreen
 import com.qinglv.health.ui.screens.OnboardingScreen
 import com.qinglv.health.ui.screens.ProfileScreen
+import com.qinglv.health.ui.screens.SettingsScreen
 import com.qinglv.health.ui.screens.TodayScreen
 import com.qinglv.health.ui.screens.TrendsScreen
 import com.qinglv.health.ui.screens.WorkoutScreen
@@ -122,13 +144,35 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
+    private val healthViewModel: HealthViewModel by viewModels()
+    private var widgetAction by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (PrivacySettings.isEnabled(this)) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        widgetAction = intent.getStringExtra(QingLvWidgetProvider.EXTRA_ACTION)
+            ?.takeIf { it == QingLvWidgetProvider.ACTION_QUICK_ADD || it == QingLvWidgetProvider.ACTION_WEIGHT }
+        intent.removeExtra(QingLvWidgetProvider.EXTRA_ACTION)
         enableEdgeToEdge()
         setContent {
-            QingLvRoot(activity = this)
+            QingLvRoot(activity = this, viewModel = healthViewModel, widgetAction = widgetAction,
+                onWidgetActionConsumed = { widgetAction = null })
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        widgetAction = intent.getStringExtra(QingLvWidgetProvider.EXTRA_ACTION)
+            ?.takeIf { it == QingLvWidgetProvider.ACTION_QUICK_ADD || it == QingLvWidgetProvider.ACTION_WEIGHT }
+        intent.removeExtra(QingLvWidgetProvider.EXTRA_ACTION)
+        healthViewModel.refreshCurrentData()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        healthViewModel.refreshCurrentData()
     }
 }
 
@@ -146,8 +190,10 @@ private enum class BottomTab(
 
 @Composable
 private fun QingLvRoot(
-    activity: ComponentActivity,
-    viewModel: HealthViewModel = viewModel()
+    activity: FragmentActivity,
+    viewModel: HealthViewModel,
+    widgetAction: String?,
+    onWidgetActionConsumed: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val systemDark = isSystemInDarkTheme()
@@ -171,7 +217,11 @@ private fun QingLvRoot(
         onDispose {}
     }
 
-    QingLvTheme(themeMode = uiState.goals.themeMode) {
+    QingLvTheme(
+        themeMode = uiState.goals.themeMode,
+        hapticsEnabled = uiState.goals.hapticsEnabled
+    ) {
+      PrivacyGate(activity = activity) {
         if (!uiState.isLoaded) {
             Box(modifier = Modifier.fillMaxSize()) {
                 AmbientBlurBackground()
@@ -183,20 +233,71 @@ private fun QingLvRoot(
                 }
             )
         } else {
-            QingLvMainContent(viewModel = viewModel)
+            QingLvMainContent(viewModel = viewModel, widgetAction = widgetAction,
+                onWidgetActionConsumed = onWidgetActionConsumed)
         }
+      }
     }
 }
 
 @Composable
-private fun QingLvMainContent(viewModel: HealthViewModel) {
+private fun QingLvMainContent(
+    viewModel: HealthViewModel,
+    widgetAction: String?,
+    onWidgetActionConsumed: () -> Unit
+) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    val privacyLocked = LocalPrivacyScreenLocked.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var currentTab by remember { mutableStateOf(BottomTab.TODAY) }
+    val pagerState = rememberPagerState(
+        initialPage = BottomTab.TODAY.ordinal,
+        pageCount = { BottomTab.entries.size }
+    )
+    val currentTab = BottomTab.entries[pagerState.currentPage]
+    val hazeState = remember { HazeState() }
+    var showSettingsPage by remember { mutableStateOf(false) }
     var activeSheet by remember { mutableStateOf<ActiveSheet>(ActiveSheet.None) }
+    var showPrivacySettings by remember { mutableStateOf(false) }
+    var showBackupChoice by remember { mutableStateOf(false) }
+    var showExportPassword by remember { mutableStateOf(false) }
+    var pendingEncryptedImport by remember { mutableStateOf<String?>(null) }
+    var pendingImport by remember { mutableStateOf<Pair<String, BackupPreview>?>(null) }
+    var exportPayload by remember { mutableStateOf<String?>(null) }
+    var backupBusy by remember { mutableStateOf(false) }
+    var backupError by remember { mutableStateOf<String?>(null) }
+
+    fun navigateToTab(tab: BottomTab) {
+        if (pagerState.currentPage != tab.ordinal) {
+            scope.launch { pagerState.animateScrollToPage(tab.ordinal) }
+        }
+    }
+
+    BackHandler(enabled = showSettingsPage) {
+        showSettingsPage = false
+    }
+
+    LaunchedEffect(widgetAction, uiState.selectedDate, privacyLocked) {
+        if (privacyLocked || widgetAction == null) return@LaunchedEffect
+        if (uiState.selectedDate != LocalDate.now()) {
+            viewModel.jumpToToday()
+            return@LaunchedEffect
+        }
+        when (widgetAction) {
+            QingLvWidgetProvider.ACTION_QUICK_ADD -> {
+                showSettingsPage = false
+                viewModel.jumpToToday(); navigateToTab(BottomTab.TODAY); activeSheet = ActiveSheet.QuickHub
+                onWidgetActionConsumed()
+            }
+            QingLvWidgetProvider.ACTION_WEIGHT -> {
+                showSettingsPage = false
+                viewModel.jumpToToday(); navigateToTab(BottomTab.TODAY); activeSheet = ActiveSheet.WeightEditor(null, LocalDate.now())
+                onWidgetActionConsumed()
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.checkForUpdate(silent = true)
@@ -226,6 +327,10 @@ private fun QingLvMainContent(viewModel: HealthViewModel) {
         }
     }
 
+    LaunchedEffect(uiState.workoutEvent?.first) {
+        uiState.workoutEvent?.second?.let { showInfoSnackbar(it) }
+    }
+
     val notificationPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -249,18 +354,53 @@ private fun QingLvMainContent(viewModel: HealthViewModel) {
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
-        if (uri != null) {
+        val payload = exportPayload
+        exportPayload = null
+        if (uri != null && payload != null) {
             scope.launch {
-                val ok = runCatching {
-                    val json = viewModel.exportBackupJson()
-                    withContext(Dispatchers.IO) {
-                        context.contentResolver.openOutputStream(uri)?.use { out ->
-                            out.write(json.toByteArray(Charsets.UTF_8))
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                            out.write(payload.toByteArray(Charsets.UTF_8))
                         } ?: error("Cannot open output stream")
-                    }
-                }.isSuccess
+                    }.isSuccess
+                }
                 showInfoSnackbar(if (ok) "数据备份已导出" else "导出失败，请重试")
             }
+        } else if (uri != null) showInfoSnackbar("备份状态已失效，请重新导出")
+    }
+
+    fun prepareExport(password: String? = null) {
+        if (backupBusy) return
+        backupBusy = true
+        backupError = null
+        scope.launch {
+            val result = runCatching {
+                val plain = viewModel.exportBackupJson()
+                if (password == null) plain else withContext(Dispatchers.IO) {
+                    val chars = password.toCharArray()
+                    try { EncryptedBackup.encrypt(plain, chars) } finally { chars.fill('\u0000') }
+                }
+            }
+            backupBusy = false
+            result.onSuccess { payload ->
+                showExportPassword = false
+                showBackupChoice = false
+                exportPayload = payload
+                val stamp = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)
+                exportLauncher.launch("qinglv-backup-$stamp${if (password != null) "-encrypted" else ""}.json")
+            }.onFailure {
+                if (showExportPassword) backupError = "加密备份失败，请检查密码后重试"
+                else showInfoSnackbar("导出备份失败，请重试")
+            }
+        }
+    }
+
+    fun previewImport(json: String) {
+        scope.launch {
+            val preview = viewModel.previewBackupJson(json)
+            preview.onSuccess { pendingImport = json to it }
+                .onFailure { showInfoSnackbar(it.message ?: "备份格式无效，未修改任何数据") }
         }
     }
 
@@ -269,221 +409,149 @@ private fun QingLvMainContent(viewModel: HealthViewModel) {
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                val json = withContext(Dispatchers.IO) {
+                val result = withContext(Dispatchers.IO) {
                     runCatching {
-                        context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
-                            it.readText()
-                        }
-                    }.getOrNull()
-                }
-                if (json != null) {
-                    viewModel.importBackupJson(json) { ok ->
-                        showInfoSnackbar(if (ok) "数据已成功恢复" else "备份文件格式无效")
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            val out = java.io.ByteArrayOutputStream()
+                            val buffer = ByteArray(8192)
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                require(out.size() + count <= EncryptedBackup.MAX_ENVELOPE_BYTES) { "备份文件过大" }
+                                out.write(buffer, 0, count)
+                            }
+                            out.toString("UTF-8")
+                        } ?: error("无法读取备份文件")
                     }
-                } else {
-                    showInfoSnackbar("无法读取备份文件")
                 }
+                result.onSuccess { raw ->
+                    if (EncryptedBackup.isEncrypted(raw)) {
+                        backupError = null
+                        pendingEncryptedImport = raw
+                    } else previewImport(raw)
+                }.onFailure { showInfoSnackbar(it.message ?: "无法读取备份文件") }
             }
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        AmbientBlurBackground()
-
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-        ) {
-            // Floating live timer banner when either guided session or stopwatch is running on another tab
-            AnimatedVisibility(
-                visible = uiState.anyTimerRunning && currentTab != BottomTab.WORKOUT,
-                enter = fadeIn(tween(220)) + slideInVertically(tween(260)) { -it / 2 },
-                exit = fadeOut(tween(180)) + slideOutVertically(tween(200)) { -it / 2 }
-            ) {
-                val guided = uiState.guidedSession
-                val bannerTitle = if (guided.isActive) {
-                    val phaseLabel = if (guided.phase == GuidedPhase.WORK) {
-                        guided.currentExercise?.title ?: "跟练中"
-                    } else {
-                        "组间休息"
+    if (!privacyLocked) {
+    if (showPrivacySettings) PrivacySettingsDialog(onDismiss = { showPrivacySettings = false })
+    if (showBackupChoice) AlertDialog(
+        onDismissRequest = { if (!backupBusy) showBackupChoice = false },
+        title = { Text("选择备份方式") },
+        text = { Text("备份包含体重、饮食及其他健康信息。普通备份可直接阅读；加密备份需要密码才能恢复，请妥善保管密码。") },
+        confirmButton = { TextButton(enabled = !backupBusy, onClick = {
+            showBackupChoice = false; backupError = null; showExportPassword = true
+        }) { Text("加密备份") } },
+        dismissButton = { TextButton(enabled = !backupBusy, onClick = { prepareExport() }) { Text("普通备份") } }
+    )
+    if (showExportPassword) BackupPasswordDialog(
+        isExport = true, error = backupError, busy = backupBusy,
+        onConfirm = { prepareExport(it) },
+        onDismiss = { if (!backupBusy) { showExportPassword = false; backupError = null } }
+    )
+    pendingEncryptedImport?.let { encrypted ->
+        BackupPasswordDialog(
+            isExport = false, error = backupError, busy = backupBusy,
+            onDismiss = { if (!backupBusy) { pendingEncryptedImport = null; backupError = null } },
+            onConfirm = { password ->
+                if (!backupBusy) {
+                    backupBusy = true
+                    backupError = null
+                    scope.launch {
+                        val decrypted = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val chars = password.toCharArray()
+                                try { EncryptedBackup.decrypt(encrypted, chars) }
+                                finally { chars.fill('\u0000') }
+                            }
+                        }
+                        backupBusy = false
+                        decrypted.onSuccess {
+                            pendingEncryptedImport = null
+                            previewImport(it)
+                        }.onFailure { backupError = "密码错误或备份损坏，现有数据未修改" }
                     }
-                    "跟练 · $phaseLabel"
-                } else {
-                    "${uiState.activeTimerPreset.title} · 计时中"
-                }
-                val bannerTime = if (guided.isActive) {
-                    "${guided.remainingSeconds}s"
-                } else {
-                    String.format(
-                        Locale.US,
-                        "%02d:%02d",
-                        uiState.timerElapsedSeconds / 60,
-                        uiState.timerElapsedSeconds % 60
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 6.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(QingLvColors.PlumHeroStart)
-                        .bounceClickable(pressedScale = 0.97f) { currentTab = BottomTab.WORKOUT }
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.Timer,
-                            contentDescription = null,
-                            tint = QingLvColors.LimeAccent,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = bannerTitle,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = Color.White
-                        )
-                    }
-                    Text(
-                        text = bannerTime,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = QingLvColors.LimeAccent
-                    )
                 }
             }
+        )
+    }
+    pendingImport?.let { (json, preview) ->
+        AlertDialog(
+            onDismissRequest = { if (!backupBusy) pendingImport = null },
+            title = { Text("确认恢复健康记录？") },
+            text = { Text(preview.summary + "\n\n恢复会替换此备份包含的记录类型。恢复前会自动保留现有数据的本地快照。") },
+            confirmButton = { TextButton(enabled = !backupBusy, onClick = {
+                if (uiState.guidedSession.isActive || uiState.timerHasSession) {
+                    showInfoSnackbar("请先结束当前运动，再恢复数据")
+                } else {
+                backupBusy = true
+                viewModel.importBackupJson(json) { ok ->
+                    backupBusy = false
+                    pendingImport = null
+                    showInfoSnackbar(if (ok) "数据已成功恢复" else "恢复失败，未覆盖原数据")
+                }
+                }
+            }) { Text(if (backupBusy) "恢复中…" else "确认恢复") } },
+            dismissButton = { TextButton(enabled = !backupBusy, onClick = { pendingImport = null }) { Text("取消") } }
+        )
+    }
+
+    }
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .haze(state = hazeState)
+        ) {
+            AmbientBlurBackground()
 
             AnimatedContent(
-                targetState = currentTab,
-                modifier = Modifier.weight(1f),
+                targetState = showSettingsPage,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding(),
                 transitionSpec = {
-                    val forward = targetState.ordinal > initialState.ordinal
-                    val slideOffset: (Int) -> Int = { width -> if (forward) width / 12 else -width / 12 }
-                    (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
-                        slideInHorizontally(tween(260, easing = FastOutSlowInEasing), slideOffset))
-                        .togetherWith(
-                            fadeOut(tween(170, easing = FastOutSlowInEasing)) +
-                                slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { -slideOffset(it) }
-                        )
+                    if (targetState) {
+                        (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                            slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 4 })
+                            .togetherWith(
+                                fadeOut(tween(170, easing = FastOutSlowInEasing)) +
+                                    slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { -it / 10 }
+                            )
+                    } else {
+                        (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                            slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { -it / 10 })
+                            .togetherWith(
+                                fadeOut(tween(170, easing = FastOutSlowInEasing)) +
+                                    slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { it / 4 }
+                            )
+                    }
                 },
-                label = "tabTransition"
-            ) { tab ->
-                when (tab) {
-                    BottomTab.TODAY -> TodayScreen(
+                label = "secondaryPageTransition"
+            ) { inSettings ->
+                if (inSettings) {
+                    SettingsScreen(
                         uiState = uiState,
-                        onSelectDate = viewModel::selectDate,
-                        onPreviousWeek = viewModel::previousWeek,
-                        onNextWeek = viewModel::nextWeek,
-                        onJumpToToday = viewModel::jumpToToday,
-                        onOpenQuickAdd = { activeSheet = ActiveSheet.QuickHub },
-                        onOpenDailyStatus = { activeSheet = ActiveSheet.DailyStatusEditor },
-                        onOpenReminders = { activeSheet = ActiveSheet.RemindersManager },
-                        onOpenProfileTab = { currentTab = BottomTab.PROFILE },
-                        onOpenGoals = { activeSheet = ActiveSheet.GoalsSettings },
-                        onAddWaterCup = { viewModel.adjustWater(1) },
-                        onEditWeight = { activeSheet = ActiveSheet.WeightEditor(it) },
-                        onDeleteWeight = { entry ->
-                            val label = WeightConverter.formatWithUnit(entry.weightKg, uiState.weightUnit)
-                            viewModel.deleteWeightEntry(entry, label)
-                            showUndoSnackbar("已删除体重 $label")
-                        },
-                        onEditWorkout = { activeSheet = ActiveSheet.WorkoutEditor(it) },
-                        onDeleteWorkout = { entry ->
-                            viewModel.deleteWorkoutEntry(entry)
-                            showUndoSnackbar("已删除运动「${entry.title}」")
-                        },
-                        onEditMeal = { activeSheet = ActiveSheet.MealEditor(it) },
-                        onDeleteMeal = { entry ->
-                            viewModel.deleteMealEntry(entry)
-                            showUndoSnackbar("已删除饮食「${entry.name}」")
-                        }
-                    )
-
-                    BottomTab.WORKOUT -> WorkoutScreen(
-                        uiState = uiState,
-                        onAddCustomWorkout = { activeSheet = ActiveSheet.WorkoutEditor(null) },
-                        onToggleGuidedExercise = viewModel::toggleGuidedExercise,
-                        onAdjustGuidedDuration = viewModel::adjustGuidedExerciseDurations,
-                        onStartGuidedSession = {
-                            viewModel.startGuidedSession { msg -> showInfoSnackbar(msg) }
-                        },
-                        onTogglePauseGuided = {
-                            viewModel.togglePauseGuided { msg -> showInfoSnackbar(msg) }
-                        },
-                        onSkipGuidedPhase = {
-                            viewModel.skipGuidedPhase { msg -> showInfoSnackbar(msg) }
-                        },
-                        onStopGuidedSession = {
-                            viewModel.stopGuidedSession(logIfProgressed = true) { msg ->
-                                showInfoSnackbar(msg)
-                            }
-                        },
-                        onSelectTimerPreset = viewModel::selectTimerPreset,
-                        onToggleTimer = viewModel::toggleTimer,
-                        onFinishTimer = {
-                            viewModel.finishTimerAndLog()
-                            showInfoSnackbar("自由计时运动已自动记录")
-                        },
-                        onResetTimer = viewModel::resetTimer,
-                        onQuickLogWorkout = viewModel::addWorkout,
-                        onEditWorkout = { activeSheet = ActiveSheet.WorkoutEditor(it) },
-                        onDeleteWorkout = { entry ->
-                            viewModel.deleteWorkoutEntry(entry)
-                            showUndoSnackbar("已删除运动「${entry.title}」")
-                        }
-                    )
-
-                    BottomTab.DIET -> DietScreen(
-                        uiState = uiState,
-                        onOpenFoodSearch = { mealType ->
-                            activeSheet = ActiveSheet.FoodSearch(mealType)
-                        },
-                        onAddCustomMeal = { mealType ->
-                            activeSheet = ActiveSheet.MealEditor(null, mealType)
-                        },
-                        onQuickAddFood = viewModel::addMeal,
-                        onEditMeal = { activeSheet = ActiveSheet.MealEditor(it) },
-                        onDeleteMeal = { entry ->
-                            viewModel.deleteMealEntry(entry)
-                            showUndoSnackbar("已删除饮食「${entry.name}」")
-                        },
-                        onAdjustWater = viewModel::adjustWater
-                    )
-
-                    BottomTab.TRENDS -> TrendsScreen(
-                        uiState = uiState,
-                        onToggleWeightUnit = viewModel::toggleWeightUnit,
-                        onAddWeight = { activeSheet = ActiveSheet.WeightEditor(null) },
-                        onEditWeight = { activeSheet = ActiveSheet.WeightEditor(it) },
-                        onDeleteWeight = { entry ->
-                            val label = WeightConverter.formatWithUnit(entry.weightKg, uiState.weightUnit)
-                            viewModel.deleteWeightEntry(entry, label)
-                            showUndoSnackbar("已删除体重 $label")
-                        }
-                    )
-
-                    BottomTab.PROFILE -> ProfileScreen(
-                        uiState = uiState,
-                        onEditProfile = { activeSheet = ActiveSheet.ProfileEditor },
-                        onOpenGoals = { activeSheet = ActiveSheet.GoalsSettings },
-                        onOpenReminders = { activeSheet = ActiveSheet.RemindersManager },
+                        onBack = { showSettingsPage = false },
+                        onToggleHaptics = viewModel::updateHapticsEnabled,
                         onSelectThemeMode = viewModel::updateThemeMode,
                         onSelectWeightUnit = { unit ->
                             if (unit != uiState.weightUnit) {
                                 viewModel.updateGoals(uiState.goals.copy(weightUnit = unit))
                             }
                         },
-                        onExportBackup = {
-                            val stamp = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)
-                            exportLauncher.launch("qinglv-backup-$stamp.json")
-                        },
+                        onOpenPrivacy = { showPrivacySettings = true },
+                        onOpenReminders = { activeSheet = ActiveSheet.RemindersManager },
+                        onExportBackup = { showBackupChoice = true },
                         onImportBackup = {
                             importLauncher.launch(arrayOf("application/json", "*/*"))
+                        },
+                        onRecoverBackup = {
+                            scope.launch {
+                                val json = viewModel.readPreRestoreBackupJson()
+                                if (json == null) showInfoSnackbar("暂无恢复前快照") else previewImport(json)
+                            }
                         },
                         onCheckUpdate = {
                             viewModel.checkForUpdate(silent = false) { msg ->
@@ -491,30 +559,215 @@ private fun QingLvMainContent(viewModel: HealthViewModel) {
                             }
                         }
                     )
+                } else {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        // Floating live timer banner when either guided session or stopwatch is running on another tab
+                        AnimatedVisibility(
+                            visible = uiState.anyTimerRunning && currentTab != BottomTab.WORKOUT,
+                            enter = fadeIn(tween(220)) + slideInVertically(tween(260)) { -it / 2 },
+                            exit = fadeOut(tween(180)) + slideOutVertically(tween(200)) { -it / 2 }
+                        ) {
+                            val guided = uiState.guidedSession
+                            val bannerTitle = if (guided.isActive) {
+                                val phaseLabel = if (guided.phase == GuidedPhase.WORK) {
+                                    guided.currentExercise?.title ?: "跟练中"
+                                } else {
+                                    "组间休息"
+                                }
+                                "跟练 · $phaseLabel"
+                            } else {
+                                "${uiState.activeTimerPreset.title} · 计时中"
+                            }
+                            val bannerTime = if (guided.isActive) {
+                                "${guided.remainingSeconds}s"
+                            } else {
+                                String.format(
+                                    Locale.US,
+                                    "%02d:%02d",
+                                    uiState.timerElapsedSeconds / 60,
+                                    uiState.timerElapsedSeconds % 60
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 6.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(QingLvColors.PlumHeroStart)
+                                    .bounceClickable(pressedScale = 0.97f) { navigateToTab(BottomTab.WORKOUT) }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Timer,
+                                        contentDescription = null,
+                                        tint = QingLvColors.LimeAccent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = bannerTitle,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = Color.White
+                                    )
+                                }
+                                Text(
+                                    text = bannerTime,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = QingLvColors.LimeAccent
+                                )
+                            }
+                        }
+
+                        HorizontalPager(
+                            state = pagerState,
+                            beyondViewportPageCount = 1,
+                            modifier = Modifier.weight(1f)
+                        ) { page ->
+                            when (BottomTab.entries[page]) {
+                                BottomTab.TODAY -> TodayScreen(
+                                    uiState = uiState,
+                                    onSelectDate = viewModel::selectDate,
+                                    onPreviousWeek = viewModel::previousWeek,
+                                    onNextWeek = viewModel::nextWeek,
+                                    onJumpToToday = viewModel::jumpToToday,
+                                    onOpenQuickAdd = { activeSheet = ActiveSheet.QuickHub },
+                                    onOpenDailyStatus = { activeSheet = ActiveSheet.DailyStatusEditor },
+                                    onOpenReminders = { activeSheet = ActiveSheet.RemindersManager },
+                                    onOpenProfileTab = { navigateToTab(BottomTab.PROFILE) },
+                                    onOpenGoals = { activeSheet = ActiveSheet.GoalsSettings },
+                                    onAddWaterCup = { viewModel.adjustWater(1) },
+                                    onEditWeight = { activeSheet = ActiveSheet.WeightEditor(it) },
+                                    onDeleteWeight = { entry ->
+                                        val label = WeightConverter.formatWithUnit(entry.weightKg, uiState.weightUnit)
+                                        viewModel.deleteWeightEntry(entry, label)
+                                        showUndoSnackbar("已删除体重 $label")
+                                    },
+                                    onEditWorkout = { activeSheet = ActiveSheet.WorkoutEditor(it) },
+                                    onDeleteWorkout = { entry ->
+                                        viewModel.deleteWorkoutEntry(entry)
+                                        showUndoSnackbar("已删除运动「${entry.title}」")
+                                    },
+                                    onEditMeal = { activeSheet = ActiveSheet.MealEditor(it) },
+                                    onDeleteMeal = { entry ->
+                                        viewModel.deleteMealEntry(entry)
+                                        showUndoSnackbar("已删除饮食「${entry.name}」")
+                                    }
+                                )
+
+                                BottomTab.WORKOUT -> WorkoutScreen(
+                                    uiState = uiState,
+                                    onAddCustomWorkout = { activeSheet = ActiveSheet.WorkoutEditor(null) },
+                                    onToggleGuidedExercise = viewModel::toggleGuidedExercise,
+                                    onAdjustGuidedDuration = viewModel::adjustGuidedExerciseDurations,
+                                    onStartGuidedSession = {
+                                        ensureNotificationPermission()
+                                        viewModel.startGuidedSession { msg -> showInfoSnackbar(msg) }
+                                    },
+                                    onTogglePauseGuided = {
+                                        viewModel.togglePauseGuided { msg -> showInfoSnackbar(msg) }
+                                    },
+                                    onSkipGuidedPhase = {
+                                        viewModel.skipGuidedPhase { msg -> showInfoSnackbar(msg) }
+                                    },
+                                    onStopGuidedSession = {
+                                        viewModel.stopGuidedSession(logIfProgressed = true) { msg ->
+                                            showInfoSnackbar(msg)
+                                        }
+                                    },
+                                    onSelectTimerPreset = viewModel::selectTimerPreset,
+                                    onToggleTimer = { ensureNotificationPermission(); viewModel.toggleTimer() },
+                                    onFinishTimer = {
+                                        viewModel.finishTimerAndLog()
+                                    },
+                                    onResetTimer = viewModel::resetTimer,
+                                    onQuickLogWorkout = viewModel::addWorkout,
+                                    onSaveWorkoutPlan = viewModel::saveWorkoutPlan,
+                                    onLoadWorkoutPlan = viewModel::loadWorkoutPlan,
+                                    onDeleteWorkoutPlan = viewModel::deleteWorkoutPlan,
+                                    onEditWorkout = { activeSheet = ActiveSheet.WorkoutEditor(it) },
+                                    onDeleteWorkout = { entry ->
+                                        viewModel.deleteWorkoutEntry(entry)
+                                        showUndoSnackbar("已删除运动「${entry.title}」")
+                                    }
+                                )
+
+                                BottomTab.DIET -> DietScreen(
+                                    uiState = uiState,
+                                    onOpenFoodSearch = { mealType ->
+                                        activeSheet = ActiveSheet.FoodSearch(mealType)
+                                    },
+                                    onAddCustomMeal = { mealType ->
+                                        activeSheet = ActiveSheet.MealEditor(null, mealType)
+                                    },
+                                    onQuickAddFood = viewModel::addMeal,
+                                    onAddMealCombo = { combo -> viewModel.addMealCombo(combo) { ok ->
+                                        showInfoSnackbar(if (ok) "常用餐已添加" else "添加失败，请重试")
+                                    } },
+                                    onEditMeal = { activeSheet = ActiveSheet.MealEditor(it) },
+                                    onDeleteMeal = { entry ->
+                                        viewModel.deleteMealEntry(entry)
+                                        showUndoSnackbar("已删除饮食「${entry.name}」")
+                                    },
+                                    onAdjustWater = viewModel::adjustWater
+                                )
+
+                                BottomTab.TRENDS -> TrendsScreen(
+                                    uiState = uiState,
+                                    onToggleWeightUnit = viewModel::toggleWeightUnit,
+                                    onAddWeight = { activeSheet = ActiveSheet.WeightEditor(null, LocalDate.now()) },
+                                    onEditWeight = { activeSheet = ActiveSheet.WeightEditor(it) },
+                                    onDeleteWeight = { entry ->
+                                        val label = WeightConverter.formatWithUnit(entry.weightKg, uiState.weightUnit)
+                                        viewModel.deleteWeightEntry(entry, label)
+                                        showUndoSnackbar("已删除体重 $label")
+                                    }
+                                )
+
+                                BottomTab.PROFILE -> ProfileScreen(
+                                    uiState = uiState,
+                                    onEditProfile = { activeSheet = ActiveSheet.ProfileEditor },
+                                    onOpenGoals = { activeSheet = ActiveSheet.GoalsSettings },
+                                    onOpenReminders = { activeSheet = ActiveSheet.RemindersManager },
+                                    onOpenSettings = { showSettingsPage = true }
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        // Bottom safe-area gradient fade-out scrim + Snackbar + floating frosted capsule tab bar
+        // Bottom overlay: Snackbar (always available) + floating Gaussian-blurred capsule tab bar (main tabs only)
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to QingLvColors.Background.copy(alpha = 0f),
-                        0.36f to QingLvColors.Background.copy(alpha = 0.72f),
-                        0.72f to QingLvColors.Background.copy(alpha = 0.94f),
-                        1.0f to QingLvColors.Background
-                    )
+                .then(
+                    if (!showSettingsPage) {
+                        Modifier.background(
+                            Brush.verticalGradient(
+                                0.0f to QingLvColors.Background.copy(alpha = 0f),
+                                0.55f to QingLvColors.Background.copy(alpha = 0.28f),
+                                1.0f to QingLvColors.Background.copy(alpha = 0.65f)
+                            )
+                        )
+                    } else {
+                        Modifier
+                    }
                 )
                 .navigationBarsPadding()
-                .padding(start = 22.dp, end = 22.dp, top = 28.dp, bottom = 10.dp),
+                .padding(start = 22.dp, end = 22.dp, top = if (showSettingsPage) 0.dp else 20.dp, bottom = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             SnackbarHost(
                 hostState = snackbarHostState,
-                modifier = Modifier.padding(bottom = 8.dp)
+                modifier = Modifier.padding(bottom = if (showSettingsPage) 0.dp else 8.dp)
             ) { data ->
                 Snackbar(
                     snackbarData = data,
@@ -525,13 +778,21 @@ private fun QingLvMainContent(viewModel: HealthViewModel) {
                 )
             }
 
-            FloatingCapsuleTabBar(
-                currentTab = currentTab,
-                onSelectTab = { currentTab = it }
-            )
+            AnimatedVisibility(
+                visible = !showSettingsPage,
+                enter = fadeIn(tween(220)) + slideInVertically(tween(240)) { it / 2 },
+                exit = fadeOut(tween(160)) + slideOutVertically(tween(180)) { it / 2 }
+            ) {
+                FloatingCapsuleTabBar(
+                    currentTab = currentTab,
+                    hazeState = hazeState,
+                    onSelectTab = ::navigateToTab
+                )
+            }
         }
     }
 
+    if (!privacyLocked) {
     when (val sheet = activeSheet) {
         is ActiveSheet.QuickHub -> QuickAddHubSheet(
             onDismiss = { activeSheet = ActiveSheet.None },
@@ -544,7 +805,9 @@ private fun QingLvMainContent(viewModel: HealthViewModel) {
 
         is ActiveSheet.WeightEditor -> AddWeightSheet(
             editing = sheet.editing,
-            initialWeightKg = uiState.latestWeightKg,
+            initialWeightKg = if (sheet.dateOverride != null)
+                uiState.allWeights.lastOrNull { it.date <= sheet.dateOverride.toString() }?.weightKg
+                else uiState.latestWeightKg,
             weightUnit = uiState.weightUnit,
             onToggleUnit = viewModel::toggleWeightUnit,
             onDismiss = { activeSheet = ActiveSheet.None },
@@ -553,7 +816,7 @@ private fun QingLvMainContent(viewModel: HealthViewModel) {
                 if (editing != null) {
                     viewModel.updateWeight(editing.id, weightKg, note)
                 } else {
-                    viewModel.addWeight(weightKg, note)
+                    viewModel.addWeight(weightKg, note, sheet.dateOverride ?: uiState.selectedDate)
                 }
             }
         )
@@ -585,7 +848,7 @@ private fun QingLvMainContent(viewModel: HealthViewModel) {
             }
         )
 
-        is ActiveSheet.FoodSearch -> FoodLibrarySheet(
+        is ActiveSheet.FoodSearch -> EnhancedFoodLibrarySheet(
             initialMealType = sheet.initialMealType,
             favoriteFoods = uiState.favoriteFoods,
             onToggleFavorite = viewModel::toggleFavoriteFood,
@@ -630,12 +893,19 @@ private fun QingLvMainContent(viewModel: HealthViewModel) {
             onOpenReminders = { activeSheet = ActiveSheet.RemindersManager },
             onExportBackup = {
                 activeSheet = ActiveSheet.None
-                val stamp = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)
-                exportLauncher.launch("qinglv-backup-$stamp.json")
+                showBackupChoice = true
             },
             onImportBackup = {
                 activeSheet = ActiveSheet.None
                 importLauncher.launch(arrayOf("application/json", "*/*"))
+            },
+            onOpenPrivacy = { activeSheet = ActiveSheet.None; showPrivacySettings = true },
+            onRecoverBackup = {
+                activeSheet = ActiveSheet.None
+                scope.launch {
+                    val json = viewModel.readPreRestoreBackupJson()
+                    if (json == null) showInfoSnackbar("暂无恢复前快照") else previewImport(json)
+                }
             },
             onCheckUpdate = {
                 viewModel.checkForUpdate(silent = false) { msg ->
@@ -658,111 +928,138 @@ private fun QingLvMainContent(viewModel: HealthViewModel) {
         onOpenInBrowser = { url -> AppUpdater.openInBrowser(context, url) },
         onDismiss = viewModel::dismissUpdateDialog
     )
+    }
 }
 
 @Composable
 private fun FloatingCapsuleTabBar(
     currentTab: BottomTab,
+    hazeState: HazeState,
     onSelectTab: (BottomTab) -> Unit
 ) {
     val tabs = BottomTab.entries
-    val selectedIndex = tabs.indexOf(currentTab).coerceAtLeast(0)
     val isDark = QingLvColors.isDark
+    val capsuleShape = RoundedCornerShape(30.dp)
 
-    Surface(
-        shape = RoundedCornerShape(30.dp),
-        color = QingLvColors.GlassCapsuleBg,
-        shadowElevation = 0.dp,
-        tonalElevation = 0.dp,
-        border = BorderStroke(
-            width = 1.dp,
-            brush = Brush.verticalGradient(
-                listOf(
-                    if (isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.95f),
-                    QingLvColors.CardHairline
-                )
-            )
-        ),
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(58.dp)
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 6.dp, vertical = 5.dp)
-        ) {
-            val slotWidth = maxWidth / tabs.size
-            val indicatorOffset by animateDpAsState(
-                targetValue = slotWidth * selectedIndex,
-                animationSpec = spring(
-                    dampingRatio = 0.74f,
-                    stiffness = Spring.StiffnessMediumLow
+            .clip(capsuleShape)
+            .hazeChild(
+                state = hazeState,
+                shape = capsuleShape,
+                style = HazeStyle(
+                    backgroundColor = if (isDark) Color(0xFF1A1626) else Color(0xFFF6F2FC),
+                    tint = HazeTint(
+                        color = if (isDark) {
+                            Color(0xFF211C31).copy(alpha = 0.54f)
+                        } else {
+                            Color.White.copy(alpha = 0.58f)
+                        }
+                    ),
+                    blurRadius = 24.dp,
+                    noiseFactor = 0.04f
+                )
+            )
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    listOf(
+                        if (isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.94f),
+                        QingLvColors.CardHairline
+                    )
                 ),
-                label = "capsuleIndicatorOffset"
+                shape = capsuleShape
             )
+            .padding(horizontal = 6.dp, vertical = 5.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            tabs.forEach { tab ->
+                val selected = tab == currentTab
+                val itemWeight by animateFloatAsState(
+                    targetValue = if (selected) 1.85f else 1f,
+                    animationSpec = spring(
+                        dampingRatio = 0.74f,
+                        stiffness = Spring.StiffnessMediumLow
+                    ),
+                    label = "tabWeight"
+                )
+                val pillColor by animateColorAsState(
+                    targetValue = if (selected) QingLvColors.VioletSoft else Color.Transparent,
+                    animationSpec = tween(220, easing = FastOutSlowInEasing),
+                    label = "tabPillColor"
+                )
+                val contentColor by animateColorAsState(
+                    targetValue = if (selected) QingLvColors.VioletPrimary else QingLvColors.InkMuted,
+                    animationSpec = tween(220, easing = FastOutSlowInEasing),
+                    label = "tabContentColor"
+                )
+                val iconScale by animateFloatAsState(
+                    targetValue = if (selected) 1.06f else 1f,
+                    animationSpec = spring(
+                        dampingRatio = 0.58f,
+                        stiffness = Spring.StiffnessMedium
+                    ),
+                    label = "tabIconScale"
+                )
 
-            Box(
-                modifier = Modifier
-                    .offset(x = indicatorOffset)
-                    .width(slotWidth)
-                    .fillMaxHeight()
-                    .padding(horizontal = 2.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(QingLvColors.VioletSoft)
-            )
-
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                tabs.forEach { tab ->
-                    val selected = tab == currentTab
-                    val contentColor by animateColorAsState(
-                        targetValue = if (selected) QingLvColors.VioletPrimary else QingLvColors.InkMuted,
-                        animationSpec = tween(220, easing = FastOutSlowInEasing),
-                        label = "tabContentColor"
-                    )
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (selected) 1.08f else 1f,
-                        animationSpec = spring(
-                            dampingRatio = 0.58f,
-                            stiffness = Spring.StiffnessMedium
-                        ),
-                        label = "tabIconScale"
-                    )
-
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(24.dp))
-                            .bounceClickable(pressedScale = 0.90f) { onSelectTab(tab) },
-                        contentAlignment = Alignment.Center
+                Box(
+                    modifier = Modifier
+                        .weight(itemWeight)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(pillColor)
+                        .bounceClickable(pressedScale = 0.92f) { onSelectTab(tab) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 8.dp)
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
+                        Icon(
+                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                            contentDescription = tab.label,
+                            tint = contentColor,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                }
+                        )
+                        AnimatedVisibility(
+                            visible = selected,
+                            enter = fadeIn(tween(200, delayMillis = 40, easing = FastOutSlowInEasing)) +
+                                expandHorizontally(
+                                    animationSpec = spring(
+                                        dampingRatio = 0.78f,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    ),
+                                    expandFrom = Alignment.Start
+                                ),
+                            exit = fadeOut(tween(120, easing = FastOutSlowInEasing)) +
+                                shrinkHorizontally(
+                                    animationSpec = tween(180, easing = FastOutSlowInEasing),
+                                    shrinkTowards = Alignment.Start
+                                )
                         ) {
-                            Icon(
-                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                contentDescription = tab.label,
-                                tint = contentColor,
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .graphicsLayer {
-                                        scaleX = iconScale
-                                        scaleY = iconScale
-                                    }
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = tab.label,
-                                fontSize = 10.sp,
-                                lineHeight = 12.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = contentColor
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = tab.label,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = contentColor,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 }

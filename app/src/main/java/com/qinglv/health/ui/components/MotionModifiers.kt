@@ -40,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -61,6 +62,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qinglv.health.ui.theme.QingLvColors
 
+val LocalHapticsEnabled = staticCompositionLocalOf { true }
+
 /**
  * Elastic, ripple-free press animation with optional subtle tactile haptic feedback.
  */
@@ -71,6 +74,7 @@ fun Modifier.bounceClickable(
     onClick: () -> Unit
 ): Modifier = composed {
     val haptics = LocalHapticFeedback.current
+    val globalHapticsEnabled = LocalHapticsEnabled.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -101,7 +105,7 @@ fun Modifier.bounceClickable(
             interactionSource = interactionSource,
             indication = null,
             onClick = {
-                if (haptic) {
+                if (haptic && globalHapticsEnabled) {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
                 onClick()

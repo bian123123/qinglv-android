@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,11 +41,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -53,19 +51,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qinglv.health.data.TrendRange
+import com.qinglv.health.data.TrendAnalytics
 import com.qinglv.health.data.WeightConverter
 import com.qinglv.health.data.WeightEntry
 import com.qinglv.health.data.WeightUnit
 import com.qinglv.health.data.WeeklyDaySummary
 import com.qinglv.health.ui.HealthUiState
 import com.qinglv.health.ui.components.CleanCard
+import com.qinglv.health.ui.components.BodyHistoryCard
+import com.qinglv.health.ui.components.WeeklyCoverageCard
+import com.qinglv.health.ui.components.WeightProgressCard
 import com.qinglv.health.ui.components.bounceClickable
 import com.qinglv.health.ui.theme.QingLvColors
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 @Composable
 fun TrendsScreen(
@@ -79,38 +80,38 @@ fun TrendsScreen(
     var weeklyChartMode by remember { mutableIntStateOf(0) } // 0 = 热量摄入, 1 = 运动分钟
     val unit = uiState.weightUnit
 
-    val latestWeightKg = uiState.latestWeightKg
+    // Trends always describe calendar history through today, not the selected date in Today's diary.
+    val today = LocalDate.now()
+    val weights = remember(uiState.allWeights, today) { TrendAnalytics.dailyWeights(uiState.allWeights, today) }
+    val latest = weights.lastOrNull()
+    val latestWeightKg = latest?.kg
     val targetWeightKg = uiState.goals.targetWeightKg
     val diffKg = latestWeightKg?.let { it - targetWeightKg }
-    val bmi = uiState.bmi
-    val bmiLabel = when {
-        bmi == null -> "--"
-        bmi < 18.5f -> "偏轻"
-        bmi < 24.0f -> "理想"
-        bmi < 28.0f -> "偏重"
-        else -> "超重"
-    }
+    val heightMeters = uiState.goals.heightCm / 100f
+    val bmi = if (latestWeightKg != null && heightMeters.isFinite() && heightMeters > 0f) {
+        (latestWeightKg / (heightMeters * heightMeters)).takeIf { it.isFinite() }
+    } else null
 
-    val filteredWeights = remember(uiState.allWeights, selectedRange) {
-        val days = selectedRange.days
-        if (days == null) {
-            uiState.allWeights
-        } else {
-            val cutoff = LocalDate.now().minusDays(days.toLong() - 1)
-                .format(DateTimeFormatter.ISO_LOCAL_DATE)
-            uiState.allWeights.filter { it.date >= cutoff }
+    val filteredWeights = remember(weights, selectedRange, today) {
+        TrendAnalytics.inRange(weights, selectedRange.days, today) { it.date }
+    }
+    val movingMeans = remember(weights, filteredWeights) {
+        TrendAnalytics.movingMeans(weights, filteredWeights)
+    }
+    val currentWeek = remember(uiState.weeklySummaries, today) {
+        uiState.weeklySummaries.filter { day ->
+            val date = runCatching { LocalDate.parse(day.date) }.getOrNull()
+            date != null && date >= today.minusDays(6) && date <= today
         }
     }
-
-    val weekCaloriesLogged = uiState.weeklySummaries.filter { it.caloriesIn > 0 }
+    val weekCaloriesLogged = currentWeek.filter { it.caloriesIn > 0 || it.date in uiState.mealRecordDates }
     val avgWeekCalories = if (weekCaloriesLogged.isNotEmpty()) {
         weekCaloriesLogged.sumOf { it.caloriesIn } / weekCaloriesLogged.size
     } else 0
-    val weekTotalMinutes = uiState.weeklySummaries.sumOf { it.exerciseMinutes }
-    val weekWeightDeltaKg = remember(uiState.allWeights) {
-        val cutoff = LocalDate.now().minusDays(6).format(DateTimeFormatter.ISO_LOCAL_DATE)
-        val recent = uiState.allWeights.filter { it.date >= cutoff }
-        if (recent.size >= 2) recent.last().weightKg - recent.first().weightKg else null
+    val weekTotalMinutes = currentWeek.sumOf { it.exerciseMinutes }
+    val weekWeightDeltaKg = remember(weights, today) { TrendAnalytics.weightChange(weights, 7, today) }
+    val coverage = remember(uiState.loggedDates, weights, uiState.allDailyStatuses, currentWeek, uiState.goals, today, uiState.mealRecordDates) {
+        TrendAnalytics.weeklyCoverage(uiState.loggedDates, weights, uiState.allDailyStatuses, currentWeek, uiState.goals, today, uiState.mealRecordDates)
     }
 
     LazyColumn(
@@ -124,22 +125,12 @@ fun TrendsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
-                    Text(
-                        text = "TRENDS · 轻律记录",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.sp,
-                        color = QingLvColors.VioletPrimary
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "体重与趋势",
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = QingLvColors.InkPrimary
-                    )
-                }
+                Text(
+                    text = "体重与趋势",
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = QingLvColors.InkPrimary
+                )
 
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -216,7 +207,7 @@ fun TrendsScreen(
                                 .padding(horizontal = 12.dp, vertical = 5.dp)
                         ) {
                             Text(
-                                text = "BMI ${bmi?.let { String.format(Locale.US, "%.1f", it) } ?: "--"} · $bmiLabel",
+                                text = "BMI ${bmi?.let { String.format(Locale.US, "%.1f", it) } ?: "--"} · 参考",
                                 fontSize = 12.sp,
                                 color = QingLvColors.LimeAccent,
                                 fontWeight = FontWeight.Medium
@@ -248,17 +239,25 @@ fun TrendsScreen(
                     val targetFormatted = WeightConverter.formatWithUnit(targetWeightKg, unit)
                     val targetText = when {
                         diffKg == null -> "记录一次体重，开启你的变化曲线"
-                        abs(diffKg) < 0.05f -> "已达成目标体重 $targetFormatted！"
-                        diffKg > 0 -> "距离目标 $targetFormatted 还差 ${WeightConverter.formatWithUnit(diffKg, unit)}"
-                        else -> "已低于目标 $targetFormatted 约 ${WeightConverter.formatWithUnit(-diffKg, unit)}"
+                        abs(diffKg) < 0.05f -> "当前记录接近自定目标 $targetFormatted"
+                        diffKg > 0 -> "比自定目标 $targetFormatted 高 ${WeightConverter.formatWithUnit(diffKg, unit)}"
+                        else -> "比自定目标 $targetFormatted 低 ${WeightConverter.formatWithUnit(-diffKg, unit)}"
                     }
                     Text(
                         text = targetText,
                         fontSize = 13.sp,
                         color = QingLvColors.HeroSubtext
                     )
+                    if (latest != null) {
+                        Spacer(Modifier.height(4.dp))
+                        Text("记录日期 ${latest.date}", fontSize = 11.sp, color = QingLvColors.HeroSubtext)
+                    }
                 }
             }
+        }
+
+        item {
+            WeightProgressCard(weights, targetWeightKg, unit, today)
         }
 
         // Interactive Scrubbable Weight Trend Line Chart + Target Reference Line
@@ -316,14 +315,21 @@ fun TrendsScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                     InteractiveWeightTrendChart(
                         entries = filteredWeights,
+                        means = movingMeans,
+                        today = today,
+                        range = selectedRange,
                         targetWeightKg = targetWeightKg,
                         unit = unit,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(210.dp)
+                            .height(246.dp)
                     )
                 }
             }
+        }
+
+        item {
+            BodyHistoryCard(uiState.allDailyStatuses, selectedRange, today)
         }
 
         // Weekly Insights + Dual Bar Chart Card
@@ -386,14 +392,14 @@ fun TrendsScreen(
                             weekWeightDeltaKg < -0.05f -> "-${WeightConverter.formatValue(-weekWeightDeltaKg, unit)}"
                             else -> "0.0"
                         }
-                        WeeklyMiniStat("本周变化(${unit.symbol})", deltaStr)
-                        WeeklyMiniStat("日均摄入", if (avgWeekCalories > 0) "$avgWeekCalories" else "--")
-                        WeeklyMiniStat("本周运动(分)", "$weekTotalMinutes")
+                        WeeklyMiniStat("近7天变化(${unit.symbol})", deltaStr)
+                        WeeklyMiniStat("记录日均摄入", if (weekCaloriesLogged.isNotEmpty()) "$avgWeekCalories" else "--")
+                        WeeklyMiniStat("近7天运动(分)", "$weekTotalMinutes")
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
                     WeeklyBarChart(
-                        summaries = uiState.weeklySummaries,
+                        summaries = currentWeek,
                         isExerciseMode = weeklyChartMode == 1,
                         targetValue = if (weeklyChartMode == 1) uiState.goals.dailyExerciseMinutesTarget else uiState.goals.dailyCalorieTarget,
                         modifier = Modifier
@@ -402,6 +408,10 @@ fun TrendsScreen(
                     )
                 }
             }
+        }
+
+        item {
+            WeeklyCoverageCard(coverage, today)
         }
 
         // Cumulative Overview Card
@@ -531,7 +541,10 @@ private fun WeeklyMiniStat(label: String, value: String) {
 
 @Composable
 private fun InteractiveWeightTrendChart(
-    entries: List<WeightEntry>,
+    entries: List<TrendAnalytics.DailyWeight>,
+    means: Map<LocalDate, TrendAnalytics.MeanWeight>,
+    today: LocalDate,
+    range: TrendRange,
     targetWeightKg: Float,
     unit: WeightUnit,
     modifier: Modifier = Modifier
@@ -539,7 +552,8 @@ private fun InteractiveWeightTrendChart(
     if (entries.size < 2) {
         Box(modifier = modifier, contentAlignment = Alignment.Center) {
             Text(
-                text = "该时间段内记录 2 次以上体重后将自动绘制趋势曲线",
+                text = if (entries.isEmpty()) "该时间段暂无记录"
+                else "至少两天有体重记录后，将绘制趋势曲线",
                 fontSize = 13.sp,
                 color = QingLvColors.InkMuted
             )
@@ -548,85 +562,83 @@ private fun InteractiveWeightTrendChart(
     }
 
     val haptics = LocalHapticFeedback.current
-    var scrubbedIndex by remember(entries) { mutableStateOf<Int?>(null) }
-
-    val values = entries.map { WeightConverter.kgToDisplay(it.weightKg, unit) }
+    val hapticsEnabled by rememberUpdatedState(com.qinglv.health.ui.components.LocalHapticsEnabled.current)
+    val start = range.days?.let { today.minusDays(it.toLong() - 1) } ?: entries.first().date
+    val end = today
+    var scrubbedIndex by remember(entries, start, end) { mutableStateOf<Int?>(null) }
+    val fractions = remember(entries, start, end) {
+        entries.map { TrendAnalytics.xFraction(it.date, start, end) }
+    }
+    val values = entries.map { WeightConverter.kgToDisplay(it.kg, unit) }
+    val meanValues = entries.map { point -> means[point.date]?.let { WeightConverter.kgToDisplay(it.kg, unit) } }
     val targetDisplay = WeightConverter.kgToDisplay(targetWeightKg, unit)
+    val extrema = values + meanValues.filterNotNull()
+    val valueMin = extrema.minOrNull() ?: 0f
+    val valueMax = extrema.maxOrNull() ?: 0f
     val padMargin = if (unit == WeightUnit.JIN) 1.4f else 0.8f
-    val minW = minOf(values.min(), targetDisplay) - padMargin
-    val maxW = maxOf(values.max(), targetDisplay) + padMargin
+    // Keep recorded changes legible; a distant goal must not flatten the actual data.
+    val minW = valueMin - padMargin
+    val maxW = valueMax + padMargin
     val span = (maxW - minW).coerceAtLeast(1f)
 
     val dividerColor = QingLvColors.DividerLight
     val lineColor = QingLvColors.VioletPrimary
+    val meanColor = QingLvColors.SkyInk
     val targetColor = QingLvColors.MintInk
-    val activeNodeColor = QingLvColors.PlumHeroStart
-
+    val activeNodeColor = QingLvColors.InkPrimary
+    val pointBackdrop = QingLvColors.CardSurface
     val focusedEntry = scrubbedIndex?.let { entries.getOrNull(it) }
+    val resolvedEntry = focusedEntry ?: entries.last()
+    val focusedMean = means[resolvedEntry.date]
 
     Column(modifier = modifier) {
-        // Tooltip or hint row
+        // Compact legend and a scrubbing tooltip; rolling window counts actual recorded days.
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            TrendLegend("每日末次体重", lineColor)
+            TrendLegend("7 日均线", meanColor)
+        }
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (focusedEntry != null) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(QingLvColors.VioletSoft)
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = "${focusedEntry.date}  ·  ${WeightConverter.formatWithUnit(focusedEntry.weightKg, unit)}",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = QingLvColors.VioletPrimary
-                    )
-                }
-            } else {
-                Text(
-                    text = "按住曲线左右滑动查看每日数值",
-                    fontSize = 11.sp,
-                    color = QingLvColors.InkMuted
-                )
+            Column {
+                Text("${resolvedEntry.date} · ${WeightConverter.formatWithUnit(resolvedEntry.kg, unit)}",
+                    fontSize = 12.sp, fontWeight = FontWeight.Medium, color = lineColor)
+                Text(focusedMean?.let { "均值 ${WeightConverter.formatWithUnit(it.kg, unit)} · ${it.count}/7 天" } ?: "暂无均值",
+                    fontSize = 11.sp, color = meanColor)
             }
             Text(
                 text = "目标 ${WeightConverter.formatWithUnit(targetWeightKg, unit)}",
                 fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                color = QingLvColors.MintInk
+                color = targetColor
             )
         }
-
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .pointerInput(entries) {
+                .pointerInput(fractions) {
                     detectTapGestures { offset ->
                         val padH = 12.dp.toPx()
                         val chartW = (size.width - padH * 2).coerceAtLeast(1f)
                         val ratio = ((offset.x - padH) / chartW).coerceIn(0f, 1f)
-                        val idx = (ratio * (entries.size - 1)).roundToInt().coerceIn(0, entries.lastIndex)
+                        val idx = fractions.indices.minByOrNull { abs(fractions[it] - ratio) } ?: 0
                         if (scrubbedIndex != idx) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             scrubbedIndex = idx
                         }
                     }
                 }
-                .pointerInput(entries) {
+                .pointerInput(fractions) {
                     detectHorizontalDragGestures(
                         onHorizontalDrag = { change, _ ->
                             val padH = 12.dp.toPx()
                             val chartW = (size.width - padH * 2).coerceAtLeast(1f)
                             val ratio = ((change.position.x - padH) / chartW).coerceIn(0f, 1f)
-                            val idx = (ratio * (entries.size - 1)).roundToInt().coerceIn(0, entries.lastIndex)
+                            val idx = fractions.indices.minByOrNull { abs(fractions[it] - ratio) } ?: 0
                             if (scrubbedIndex != idx) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 scrubbedIndex = idx
                             }
                         }
@@ -634,134 +646,70 @@ private fun InteractiveWeightTrendChart(
                 }
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val padTop = 14.dp.toPx()
-                val padBottom = 14.dp.toPx()
+                val padTop = 12.dp.toPx()
+                val padBottom = 12.dp.toPx()
                 val padH = 12.dp.toPx()
-                val chartW = size.width - padH * 2
-                val chartH = size.height - padTop - padBottom
-
+                val chartW = (size.width - padH * 2).coerceAtLeast(1f)
+                val chartH = (size.height - padTop - padBottom).coerceAtLeast(1f)
+                fun pos(index: Int, value: Float): Offset =
+                    Offset(padH + chartW * fractions[index], padTop + chartH * (1f - (value - minW) / span))
                 repeat(3) { i ->
-                    val y = padTop + chartH * (i / 2f)
-                    drawLine(
-                        color = dividerColor,
-                        start = Offset(padH, y),
-                        end = Offset(size.width - padH, y),
-                        strokeWidth = 1.dp.toPx()
-                    )
+                    val y = padTop + chartH * i / 2f
+                    drawLine(dividerColor, Offset(padH, y), Offset(padH + chartW, y), strokeWidth = 1.dp.toPx())
                 }
-
-                // Dashed Target Weight Reference Line
-                val targetRatio = ((targetDisplay - minW) / span).coerceIn(0f, 1f)
-                val targetY = padTop + chartH * (1f - targetRatio)
-                drawLine(
-                    color = targetColor.copy(alpha = 0.55f),
-                    start = Offset(padH, targetY),
-                    end = Offset(size.width - padH, targetY),
-                    strokeWidth = 1.5.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
-                )
-
-                val points = values.mapIndexed { idx, value ->
-                    val x = padH + chartW * (idx.toFloat() / (values.size - 1))
-                    val ratio = (value - minW) / span
-                    val y = padTop + chartH * (1f - ratio)
-                    Offset(x, y)
+                if (targetDisplay.isFinite() && targetDisplay in minW..maxW) {
+                    val targetY = padTop + chartH * (1f - (targetDisplay - minW) / span)
+                    drawLine(targetColor.copy(alpha = 0.55f), Offset(padH, targetY),
+                        Offset(padH + chartW, targetY), strokeWidth = 1.5.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f))
                 }
-
-                val fillPath = Path().apply {
-                    moveTo(points.first().x, padTop + chartH)
-                    lineTo(points.first().x, points.first().y)
-                    for (i in 0 until points.lastIndex) {
-                        val p0 = points[i]
-                        val p1 = points[i + 1]
-                        val cx = (p0.x + p1.x) / 2f
-                        cubicTo(cx, p0.y, cx, p1.y, p1.x, p1.y)
-                    }
-                    lineTo(points.last().x, padTop + chartH)
-                    close()
+                val points = values.mapIndexed { idx, value -> pos(idx, value) }
+                points.zipWithNext().forEachIndexed { idx, (first, last) ->
+                    val gap = ChronoUnit.DAYS.between(entries[idx].date, entries[idx + 1].date)
+                    drawLine(lineColor, first, last, strokeWidth = 2.6.dp.toPx(), cap = StrokeCap.Round,
+                        pathEffect = if (gap > 1) PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()), 0f) else null)
                 }
-                drawPath(
-                    path = fillPath,
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            lineColor.copy(alpha = 0.24f),
-                            lineColor.copy(alpha = 0.0f)
-                        ),
-                        startY = padTop,
-                        endY = padTop + chartH
-                    )
-                )
-
-                val linePath = Path().apply {
-                    moveTo(points.first().x, points.first().y)
-                    for (i in 0 until points.lastIndex) {
-                        val p0 = points[i]
-                        val p1 = points[i + 1]
-                        val cx = (p0.x + p1.x) / 2f
-                        cubicTo(cx, p0.y, cx, p1.y, p1.x, p1.y)
+                for (i in 0 until meanValues.lastIndex) {
+                    val v1 = meanValues[i] ?: continue
+                    val v2 = meanValues[i + 1] ?: continue
+                    // Do not bridge periods whose trailing calendar windows don't overlap.
+                    if (ChronoUnit.DAYS.between(entries[i].date, entries[i + 1].date) <= 6) {
+                        drawLine(meanColor, pos(i, v1), pos(i + 1, v2), strokeWidth = 2.dp.toPx(),
+                            cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(), 4.dp.toPx()), 0f))
                     }
                 }
-                drawPath(
-                    path = linePath,
-                    color = lineColor,
-                    style = Stroke(
-                        width = 3.dp.toPx(),
-                        cap = StrokeCap.Round,
-                        join = StrokeJoin.Round
-                    )
-                )
-
-                // Vertical scrub hairline
+                meanValues.forEachIndexed { idx, value ->
+                    if (value != null) drawCircle(meanColor, 2.dp.toPx(), pos(idx, value))
+                }
                 scrubbedIndex?.let { idx ->
                     val pt = points.getOrNull(idx)
-                    if (pt != null) {
-                        drawLine(
-                            color = lineColor.copy(alpha = 0.4f),
-                            start = Offset(pt.x, padTop),
-                            end = Offset(pt.x, padTop + chartH),
-                            strokeWidth = 1.5.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
-                        )
-                    }
+                    if (pt != null) drawLine(lineColor.copy(alpha = 0.4f), Offset(pt.x, padTop),
+                        Offset(pt.x, padTop + chartH), strokeWidth = 1.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f))
                 }
-
                 points.forEachIndexed { idx, pt ->
-                    val isHighlighted = idx == (scrubbedIndex ?: points.lastIndex)
-                    drawCircle(
-                        color = Color.White,
-                        radius = if (isHighlighted) 7.dp.toPx() else 4.dp.toPx(),
-                        center = pt
-                    )
-                    drawCircle(
-                        color = if (isHighlighted) activeNodeColor else lineColor,
-                        radius = if (isHighlighted) 4.5.dp.toPx() else 2.5.dp.toPx(),
-                        center = pt
-                    )
+                    val highlighted = idx == (scrubbedIndex ?: points.lastIndex)
+                    drawCircle(pointBackdrop, if (highlighted) 6.dp.toPx() else 3.5.dp.toPx(), pt)
+                    drawCircle(if (highlighted) activeNodeColor else lineColor, if (highlighted) 4.dp.toPx() else 2.3.dp.toPx(), pt)
                 }
             }
         }
-
-        Spacer(modifier = Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = entries.first().date.takeLast(5),
-                fontSize = 11.sp,
-                color = QingLvColors.InkMuted
-            )
-            Text(
-                text = "最低 ${WeightConverter.formatWithUnit(entries.minOf { it.weightKg }, unit)} · 最高 ${WeightConverter.formatWithUnit(entries.maxOf { it.weightKg }, unit)}",
-                fontSize = 11.sp,
-                color = QingLvColors.InkMuted
-            )
-            Text(
-                text = entries.last().date.takeLast(5),
-                fontSize = 11.sp,
-                color = QingLvColors.InkMuted
-            )
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(start.toString().takeLast(5), fontSize = 11.sp, color = QingLvColors.InkMuted)
+            Text("共 ${entries.size} 天 · 滑动查看", fontSize = 11.sp, color = QingLvColors.InkMuted)
+            Text(end.toString().takeLast(5), fontSize = 11.sp, color = QingLvColors.InkMuted)
         }
+        Text("均线按前 7 个日历日的实际记录计算；跨缺失日用虚线连接。", fontSize = 10.sp, color = QingLvColors.InkMuted)
+    }
+}
+
+@Composable
+private fun TrendLegend(label: String, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(14.dp).height(3.dp).clip(RoundedCornerShape(3.dp)).background(color))
+        Spacer(Modifier.width(4.dp))
+        Text(label, fontSize = 11.sp, color = QingLvColors.InkMuted)
     }
 }
 

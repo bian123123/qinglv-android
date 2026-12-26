@@ -169,6 +169,7 @@ object QingLvColors {
 @Composable
 fun QingLvTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
+    hapticsEnabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -248,7 +249,10 @@ fun QingLvTheme(
         )
     )
 
-    CompositionLocalProvider(LocalQingLvPalette provides palette) {
+    CompositionLocalProvider(
+        LocalQingLvPalette provides palette,
+        com.qinglv.health.ui.components.LocalHapticsEnabled provides hapticsEnabled
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = typography,

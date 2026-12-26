@@ -123,7 +123,8 @@ data class UserGoals(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val onboardingDone: Boolean = false,
     val avatarId: String = "sprout",
-    val nickname: String = "轻律伙伴"
+    val nickname: String = "轻律伙伴",
+    val hapticsEnabled: Boolean = true
 )
 
 data class PresetWorkout(

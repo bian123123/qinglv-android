@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import com.qinglv.health.ui.components.HealthConnectSummaryCard
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -141,6 +142,10 @@ fun TodayScreen(
                 totalLoggedDays = uiState.totalLoggedDays,
                 onWaterClick = onAddWaterCup
             )
+        }
+
+        item {
+            HealthConnectSummaryCard(date = uiState.selectedDate, weightUnit = uiState.weightUnit)
         }
 
         // Daily body metrics & wellness status card
@@ -285,11 +290,10 @@ private fun TodayHeader(
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "QINGLV · 轻律日常",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 1.sp,
-                    color = QingLvColors.VioletPrimary
+                    text = "每天，好一点。",
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = QingLvColors.InkPrimary
                 )
                 if (!isToday) {
                     Spacer(modifier = Modifier.width(8.dp))
@@ -298,7 +302,7 @@ private fun TodayHeader(
                             .clip(RoundedCornerShape(10.dp))
                             .background(QingLvColors.VioletSoft)
                             .bounceClickable(pressedScale = 0.92f, onClick = onJumpToToday)
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
                         Text(
                             text = "回今天",
@@ -309,13 +313,6 @@ private fun TodayHeader(
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "每天，好一点。",
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
-                color = QingLvColors.InkPrimary
-            )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = "${selectedDate.monthValue}月${selectedDate.dayOfMonth}日${chineseWeekdayFull(selectedDate.dayOfWeek)} · 按自己的节奏来",

@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Download
@@ -91,7 +92,7 @@ import kotlin.math.roundToInt
 sealed interface ActiveSheet {
     data object None : ActiveSheet
     data object QuickHub : ActiveSheet
-    data class WeightEditor(val editing: WeightEntry? = null) : ActiveSheet
+    data class WeightEditor(val editing: WeightEntry? = null, val dateOverride: java.time.LocalDate? = null) : ActiveSheet
     data class WorkoutEditor(val editing: WorkoutEntry? = null) : ActiveSheet
     data class MealEditor(val editing: MealEntry? = null, val initialMealType: MealType = MealType.LUNCH) : ActiveSheet
     data class FoodSearch(val initialMealType: MealType = MealType.LUNCH) : ActiveSheet
@@ -1363,6 +1364,8 @@ fun GoalsSettingsSheet(
     onOpenReminders: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
+    onOpenPrivacy: () -> Unit,
+    onRecoverBackup: () -> Unit,
     onCheckUpdate: () -> Unit
 ) {
     var selectedUnit by remember { mutableStateOf(currentGoals.weightUnit) }
@@ -1595,6 +1598,20 @@ fun GoalsSettingsSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
+            SoftSecondaryButton(
+                text = "恢复前自动快照",
+                icon = Icons.Rounded.Download,
+                onClick = onRecoverBackup,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            SoftSecondaryButton(
+                text = "隐私与安全 · 指纹 / 设备锁",
+                icon = Icons.Rounded.Settings,
+                onClick = onOpenPrivacy,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(modifier = Modifier.height(14.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

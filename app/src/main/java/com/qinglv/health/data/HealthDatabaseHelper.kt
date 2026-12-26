@@ -71,38 +71,63 @@ class HealthDatabaseHelper(context: Context) :
                 theme_mode TEXT NOT NULL DEFAULT 'SYSTEM',
                 onboarding_done INTEGER NOT NULL DEFAULT 0,
                 avatar_id TEXT NOT NULL DEFAULT 'sprout',
-                nickname TEXT NOT NULL DEFAULT '轻律伙伴'
+                nickname TEXT NOT NULL DEFAULT '轻律伙伴',
+                haptics_enabled INTEGER NOT NULL DEFAULT 1
             )
             """.trimIndent()
         )
         createV4Tables(db)
+        createV5Tables(db)
         initDefaultGoals(db)
         initDefaultReminders(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion < 2) {
-            db.execSQL("DROP TABLE IF EXISTS weights")
-            db.execSQL("DROP TABLE IF EXISTS workouts")
-            db.execSQL("DROP TABLE IF EXISTS meals")
-            db.execSQL("DROP TABLE IF EXISTS water")
-            db.execSQL("DROP TABLE IF EXISTS goals")
-            onCreate(db)
-            return
-        }
+        // The published v1 schema has the same health-record tables as v2. Never
+        // reset the database just to remove old example entries or add settings.
         if (oldVersion < 3) {
-            db.execSQL("ALTER TABLE goals ADD COLUMN weight_unit TEXT NOT NULL DEFAULT 'KG'")
+            addColumnIfMissing(db, "goals", "weight_unit", "TEXT NOT NULL DEFAULT 'KG'")
         }
         if (oldVersion < 4) {
-            db.execSQL("ALTER TABLE goals ADD COLUMN theme_mode TEXT NOT NULL DEFAULT 'SYSTEM'")
-            db.execSQL("ALTER TABLE goals ADD COLUMN onboarding_done INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "goals", "theme_mode", "TEXT NOT NULL DEFAULT 'SYSTEM'")
+            addColumnIfMissing(db, "goals", "onboarding_done", "INTEGER NOT NULL DEFAULT 1")
             createV4Tables(db)
             initDefaultReminders(db)
         }
         if (oldVersion < 5) {
-            db.execSQL("ALTER TABLE goals ADD COLUMN avatar_id TEXT NOT NULL DEFAULT 'sprout'")
-            db.execSQL("ALTER TABLE goals ADD COLUMN nickname TEXT NOT NULL DEFAULT '轻律伙伴'")
+            createV5Tables(db)
+            addColumnIfMissing(db, "goals", "avatar_id", "TEXT NOT NULL DEFAULT 'sprout'")
+            addColumnIfMissing(db, "goals", "nickname", "TEXT NOT NULL DEFAULT '轻律伙伴'")
         }
+        if (oldVersion < 6) {
+            // Ensure both v5 tables and profile/haptics columns exist regardless of branch path
+            createV5Tables(db)
+            addColumnIfMissing(db, "goals", "avatar_id", "TEXT NOT NULL DEFAULT 'sprout'")
+            addColumnIfMissing(db, "goals", "nickname", "TEXT NOT NULL DEFAULT '轻律伙伴'")
+            addColumnIfMissing(db, "goals", "haptics_enabled", "INTEGER NOT NULL DEFAULT 1")
+        }
+    }
+
+    private fun addColumnIfMissing(db: SQLiteDatabase, table: String, name: String, type: String) {
+        val exists = db.rawQuery("PRAGMA table_info($table)", null).use { cursor ->
+            val nameIndex = cursor.getColumnIndexOrThrow("name")
+            var found = false
+            while (cursor.moveToNext()) {
+                if (cursor.getString(nameIndex) == name) found = true
+            }
+            found
+        }
+        if (!exists) db.execSQL("ALTER TABLE $table ADD COLUMN $name $type")
+    }
+
+    private fun createV5Tables(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS custom_foods (id TEXT PRIMARY KEY, json TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS meal_combos (id TEXT PRIMARY KEY, json TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS workout_plans (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL)")
+        // Date filtering and order become increasingly important with long histories.
+        db.execSQL("CREATE INDEX IF NOT EXISTS weights_date_created ON weights(date, created_at)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS workouts_date_created ON workouts(date, created_at)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS meals_date_created ON meals(date, created_at)")
     }
 
     private fun createV4Tables(db: SQLiteDatabase) {
@@ -159,6 +184,7 @@ class HealthDatabaseHelper(context: Context) :
             put("onboarding_done", 0)
             put("avatar_id", "sprout")
             put("nickname", "轻律伙伴")
+            put("haptics_enabled", 1)
         })
     }
 
@@ -182,6 +208,6 @@ class HealthDatabaseHelper(context: Context) :
 
     companion object {
         private const val DATABASE_NAME = "qinglv_health.db"
-        private const val DATABASE_VERSION = 5
+        private const val DATABASE_VERSION = 6
     }
 }
