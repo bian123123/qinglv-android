@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import com.qinglv.health.ui.components.HealthConnectSummaryCard
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -139,6 +140,10 @@ fun TodayScreen(
                 totalLoggedDays = uiState.totalLoggedDays,
                 onWaterClick = onAddWaterCup
             )
+        }
+
+        item {
+            HealthConnectSummaryCard(date = uiState.selectedDate, weightUnit = uiState.weightUnit)
         }
 
         // Daily body metrics & wellness status card

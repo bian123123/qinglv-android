@@ -1,12 +1,7 @@
 package com.qinglv.health.ui
 
 import android.app.Application
-import android.media.AudioManager
-import android.media.ToneGenerator
 import android.os.Build
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.qinglv.health.BuildConfig
@@ -18,6 +13,8 @@ import com.qinglv.health.data.GuidedExercise
 import com.qinglv.health.data.HealthPresets
 import com.qinglv.health.data.HealthRepository
 import com.qinglv.health.data.MealEntry
+import com.qinglv.health.data.MealCombo
+import com.qinglv.health.widget.QingLvWidgetProvider
 import com.qinglv.health.data.MealType
 import com.qinglv.health.data.PresetWorkout
 import com.qinglv.health.data.ReminderItem
@@ -30,7 +27,14 @@ import com.qinglv.health.data.WeightUnit
 import com.qinglv.health.data.WeeklyDaySummary
 import com.qinglv.health.data.WorkoutCategory
 import com.qinglv.health.data.WorkoutEntry
+import com.qinglv.health.data.WorkoutPlan
+import com.qinglv.health.data.WorkoutPlanCodec
+import com.qinglv.health.data.WorkoutRuntime
+import com.qinglv.health.data.WorkoutTimerMode
+import com.qinglv.health.data.WorkoutTimerService
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.Dispatchers
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -79,6 +83,8 @@ data class HealthUiState(
     val dayWaterCups: Int = 0,
     val dayStatus: DailyStatus = DailyStatus(LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)),
     val allWeights: List<WeightEntry> = emptyList(),
+    val allDailyStatuses: List<DailyStatus> = emptyList(),
+    val mealRecordDates: Set<String> = emptySet(),
     val allWorkouts: List<WorkoutEntry> = emptyList(),
     val recentMeals: List<MealEntry> = emptyList(),
     val favoriteFoods: List<FavoriteFood> = emptyList(),
@@ -90,10 +96,13 @@ data class HealthUiState(
     // Free stopwatch timer state
     val activeTimerPreset: PresetWorkout = HealthPresets.workouts.first(),
     val timerIsRunning: Boolean = false,
+    val timerHasSession: Boolean = false,
     val timerElapsedSeconds: Int = 0,
     // Guided interval workout plan & session
     val guidedExercises: List<GuidedExercise> = HealthPresets.guidedExercises,
     val guidedSession: GuidedSessionState = GuidedSessionState(),
+    val workoutPlans: List<WorkoutPlan> = emptyList(),
+    val workoutEvent: Pair<Long, String>? = null,
     // In-app update state
     val updateState: UpdateState = UpdateState.Idle
 ) {
@@ -107,7 +116,7 @@ data class HealthUiState(
         get() = goals.weightUnit
 
     val latestWeightKg: Float?
-        get() = dayWeights.firstOrNull()?.weightKg ?: allWeights.lastOrNull()?.weightKg
+        get() = dayWeights.firstOrNull()?.weightKg ?: allWeights.lastOrNull { it.date <= selectedDate.toString() }?.weightKg
 
     val totalCaloriesIn: Int
         get() = dayMeals.sumOf { it.calories }
@@ -159,45 +168,62 @@ data class HealthUiState(
 class HealthViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = HealthRepository(application)
     private val dateFormatter = DateTimeFormatter.ISO_LOCAL_DATE
+    // All screen queries and record writes are serialized; a request never restores a stale date.
+    private val dataDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private data class Selection(val date: LocalDate, val weekOffset: Int)
+    private val selection = AtomicReference(Selection(LocalDate.now(), 0))
+    private var lastKnownToday = LocalDate.now()
 
     private val _uiState = MutableStateFlow(HealthUiState())
     val uiState: StateFlow<HealthUiState> = _uiState.asStateFlow()
 
     private var lastDeleted: DeletedRecord? = null
 
-    // Timestamp-based stopwatch timer
-    private var timerAccumulatedMs: Long = 0L
-    private var timerStartedAtMs: Long? = null
-    private var timerJob: Job? = null
-
-    // Guided interval countdown job
-    private var guidedJob: Job? = null
+    private val workoutRuntime = WorkoutRuntime.get(application)
 
     init {
         refresh(_uiState.value.selectedDate, 0)
+        observeWorkoutRuntime()
+        reloadWorkoutPlans()
+        if (workoutRuntime.state.value != null) WorkoutTimerService.ensureStarted(application)
+        workoutRuntime.retryPending()
+        viewModelScope.launch(dataDispatcher) {
+            ReminderManager.syncAll(getApplication(), repository.getReminders())
+        }
     }
 
     fun selectDate(date: LocalDate) {
-        refresh(date, _uiState.value.weekOffset)
+        refresh(date, selection.get().weekOffset)
     }
 
     fun previousWeek() {
-        val newOffset = _uiState.value.weekOffset - 1
-        val newDate = _uiState.value.selectedDate.minusDays(7)
+        val current = selection.get()
+        val newOffset = current.weekOffset - 1
+        val newDate = current.date.minusDays(7)
         refresh(newDate, newOffset)
     }
 
     fun nextWeek() {
-        if (_uiState.value.weekOffset >= 0) return
-        val newOffset = (_uiState.value.weekOffset + 1).coerceAtMost(0)
+        val current = selection.get()
+        if (current.weekOffset >= 0) return
+        val newOffset = (current.weekOffset + 1).coerceAtMost(0)
         val today = LocalDate.now()
-        val candidate = _uiState.value.selectedDate.plusDays(7)
+        val candidate = current.date.plusDays(7)
         val newDate = if (candidate.isAfter(today)) today else candidate
         refresh(newDate, newOffset)
     }
 
     fun jumpToToday() {
         refresh(LocalDate.now(), 0)
+    }
+
+    // Also reload after returning from widgets, or crossing midnight while backgrounded.
+    fun refreshCurrentData() {
+        val current = selection.get()
+        val today = LocalDate.now()
+        val followToday = current.weekOffset == 0 && current.date == lastKnownToday
+        lastKnownToday = today
+        if (followToday) refresh(today, 0) else refresh(current.date, current.weekOffset)
     }
 
     fun toggleWeightUnit() {
@@ -212,7 +238,7 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
 
     fun completeOnboarding(goals: UserGoals, initialWeightKg: Float?) {
         val todayStr = LocalDate.now().format(dateFormatter)
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(dataDispatcher) {
             repository.saveGoals(goals.copy(onboardingDone = true))
             if (initialWeightKg != null && initialWeightKg in 20f..300f) {
                 repository.addWeight(todayStr, initialWeightKg, "初始体重记录")
@@ -223,16 +249,16 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
 
     // --- Weight CRUD ---
 
-    fun addWeight(weightKg: Float, note: String) {
-        val dateStr = _uiState.value.selectedDate.format(dateFormatter)
-        viewModelScope.launch(Dispatchers.IO) {
+    fun addWeight(weightKg: Float, note: String, date: LocalDate = _uiState.value.selectedDate) {
+        val dateStr = date.format(dateFormatter)
+        viewModelScope.launch(dataDispatcher) {
             repository.addWeight(dateStr, weightKg, note)
             refreshSync(_uiState.value.selectedDate, _uiState.value.weekOffset)
         }
     }
 
     fun updateWeight(id: Long, weightKg: Float, note: String) {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(dataDispatcher) {
             repository.updateWeight(id, weightKg, note)
             refreshSync(_uiState.value.selectedDate, _uiState.value.weekOffset)
         }
@@ -240,7 +266,7 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
 
     fun deleteWeightEntry(entry: WeightEntry, label: String) {
         lastDeleted = DeletedRecord.Weight(entry, label)
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(dataDispatcher) {
             repository.deleteWeight(entry.id)
             refreshSync(_uiState.value.selectedDate, _uiState.value.weekOffset)
         }
@@ -256,7 +282,7 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         note: String = ""
     ) {
         val dateStr = _uiState.value.selectedDate.format(dateFormatter)
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(dataDispatcher) {
             repository.addWorkout(dateStr, title, category, durationMinutes, caloriesBurned, note)
             refreshSync(_uiState.value.selectedDate, _uiState.value.weekOffset)
         }
@@ -270,7 +296,7 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         caloriesBurned: Int,
         note: String
     ) {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(dataDispatcher) {
             repository.updateWorkout(id, title, category, durationMinutes, caloriesBurned, note)
             refreshSync(_uiState.value.selectedDate, _uiState.value.weekOffset)
         }
@@ -278,7 +304,7 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
 
     fun deleteWorkoutEntry(entry: WorkoutEntry) {
         lastDeleted = DeletedRecord.Workout(entry, entry.title)
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(dataDispatcher) {
             repository.deleteWorkout(entry.id)
             refreshSync(_uiState.value.selectedDate, _uiState.value.weekOffset)
         }
@@ -295,9 +321,18 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         fatG: Int = 0
     ) {
         val dateStr = _uiState.value.selectedDate.format(dateFormatter)
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(dataDispatcher) {
             repository.addMeal(dateStr, mealType, name, calories, proteinG, carbsG, fatG)
             refreshSync(_uiState.value.selectedDate, _uiState.value.weekOffset)
+        }
+    }
+
+    fun addMealCombo(combo: MealCombo, onResult: (Boolean) -> Unit = {}) {
+        val dateStr = _uiState.value.selectedDate.format(dateFormatter)
+        viewModelScope.launch(dataDispatcher) {
+            val ok = repository.addMealCombo(dateStr, combo)
+            if (ok) refreshSync(_uiState.value.selectedDate, _uiState.value.weekOffset)
+            withContext(Dispatchers.Main) { onResult(ok) }
         }
     }
 
@@ -310,7 +345,7 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         carbsG: Int,
         fatG: Int
     ) {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(dataDispatcher) {
             repository.updateMeal(id, mealType, name, calories, proteinG, carbsG, fatG)
             refreshSync(_uiState.value.selectedDate, _uiState.value.weekOffset)
         }
@@ -318,14 +353,14 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
 
     fun deleteMealEntry(entry: MealEntry) {
         lastDeleted = DeletedRecord.Meal(entry, entry.name)
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(dataDispatcher) {
             repository.deleteMeal(entry.id)
             refreshSync(_uiState.value.selectedDate, _uiState.value.weekOffset)
         }
     }
 
     fun toggleFavoriteFood(food: FavoriteFood) {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(dataDispatcher) {
             repository.toggleFavoriteFood(food)
             refreshSync(_uiState.value.selectedDate, _uiState.value.weekOffset)
         }
@@ -341,7 +376,7 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         note: String
     ) {
         val dateStr = _uiState.value.selectedDate.format(dateFormatter)
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(dataDispatcher) {
             repository.saveDailyStatus(
                 DailyStatus(
                     date = dateStr,
@@ -361,7 +396,7 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
     fun undoLastDelete() {
         val record = lastDeleted ?: return
         lastDeleted = null
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(dataDispatcher) {
             when (record) {
                 is DeletedRecord.Weight -> repository.addWeight(
                     record.entry.date,
@@ -397,15 +432,14 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
 
     fun adjustWater(delta: Int) {
         val dateStr = _uiState.value.selectedDate.format(dateFormatter)
-        val newCups = (_uiState.value.dayWaterCups + delta).coerceIn(0, 30)
-        viewModelScope.launch(Dispatchers.IO) {
-            repository.setWaterCups(dateStr, newCups)
+        viewModelScope.launch(dataDispatcher) {
+            repository.adjustWaterCups(dateStr, delta)
             refreshSync(_uiState.value.selectedDate, _uiState.value.weekOffset)
         }
     }
 
     fun updateGoals(goals: UserGoals) {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(dataDispatcher) {
             repository.saveGoals(goals)
             refreshSync(_uiState.value.selectedDate, _uiState.value.weekOffset)
         }
@@ -414,7 +448,7 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
     // --- Reminders ---
 
     fun updateReminder(item: ReminderItem) {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(dataDispatcher) {
             repository.saveReminder(item)
             if (item.enabled) {
                 ReminderManager.schedule(getApplication(), item)
@@ -434,280 +468,186 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
-    // --- Free Stopwatch Timer ---
+    // --- Free Stopwatch Timer & Guided Interval Training ---
+
+    private fun observeWorkoutRuntime() {
+        viewModelScope.launch {
+            workoutRuntime.state.collect { state ->
+                _uiState.update { ui ->
+                    when (state?.mode) {
+                        WorkoutTimerMode.FREE -> ui.copy(
+                            activeTimerPreset = state.preset,
+                            timerHasSession = true,
+                            timerIsRunning = state.running,
+                            timerElapsedSeconds = (state.activeMs / 1000L).toInt(),
+                            guidedSession = GuidedSessionState()
+                        )
+                        WorkoutTimerMode.GUIDED -> ui.copy(
+                            timerHasSession = false,
+                            timerIsRunning = false,
+                            timerElapsedSeconds = 0,
+                            guidedSession = GuidedSessionState(
+                                isActive = true,
+                                isPaused = !state.running,
+                                queue = state.exercises,
+                                currentIndex = state.index,
+                                phase = if (state.isRest) GuidedPhase.REST else GuidedPhase.WORK,
+                                remainingSeconds = state.remainingSeconds,
+                                phaseTotalSeconds = state.phaseLengthSeconds,
+                                elapsedWorkSeconds = (state.activeMs / 1000L).toInt()
+                            )
+                        )
+                        null -> ui.copy(
+                            timerHasSession = false,
+                            timerIsRunning = false,
+                            timerElapsedSeconds = 0,
+                            guidedSession = GuidedSessionState()
+                        )
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            workoutRuntime.event.collect { event ->
+                if (event != null) {
+                    _uiState.update { it.copy(workoutEvent = event) }
+                    refreshCurrentData()
+                }
+            }
+        }
+    }
 
     fun selectTimerPreset(preset: PresetWorkout) {
-        timerJob?.cancel()
-        timerAccumulatedMs = 0L
-        timerStartedAtMs = null
-        _uiState.update {
-            it.copy(
-                activeTimerPreset = preset,
-                timerIsRunning = false,
-                timerElapsedSeconds = 0
-            )
-        }
+        if (workoutRuntime.state.value != null) return
+        _uiState.update { it.copy(activeTimerPreset = preset) }
     }
 
     fun toggleTimer() {
-        if (_uiState.value.timerIsRunning) {
-            val started = timerStartedAtMs
-            if (started != null) {
-                timerAccumulatedMs += (System.currentTimeMillis() - started).coerceAtLeast(0L)
-            }
-            timerStartedAtMs = null
-            timerJob?.cancel()
-            _uiState.update {
-                it.copy(
-                    timerIsRunning = false,
-                    timerElapsedSeconds = (timerAccumulatedMs / 1000L).toInt()
-                )
-            }
-        } else {
-            timerStartedAtMs = System.currentTimeMillis()
-            _uiState.update { it.copy(timerIsRunning = true) }
-            timerJob?.cancel()
-            timerJob = viewModelScope.launch {
-                while (true) {
-                    val started = timerStartedAtMs ?: break
-                    val totalMs = timerAccumulatedMs + (System.currentTimeMillis() - started)
-                    _uiState.update { it.copy(timerElapsedSeconds = (totalMs / 1000L).toInt()) }
-                    delay(500L)
-                }
-            }
+        val existing = workoutRuntime.state.value
+        when {
+            existing == null -> workoutRuntime.startFree(_uiState.value.activeTimerPreset)
+            existing.mode == WorkoutTimerMode.FREE -> workoutRuntime.togglePause()
+            else -> return
         }
+        if (workoutRuntime.state.value != null) WorkoutTimerService.ensureStarted(getApplication())
     }
 
     fun finishTimerAndLog() {
-        val started = timerStartedAtMs
-        if (started != null) {
-            timerAccumulatedMs += (System.currentTimeMillis() - started).coerceAtLeast(0L)
-        }
-        val totalSeconds = (timerAccumulatedMs / 1000L).toInt()
-        val preset = _uiState.value.activeTimerPreset
-        resetTimer()
-        if (totalSeconds > 0) {
-            val mins = (totalSeconds / 60).coerceAtLeast(1)
-            val kcal = mins * preset.category.kcalPerMin
-            addWorkout(preset.title, preset.category, mins, kcal, "自由计时完成")
-        }
+        if (workoutRuntime.state.value?.mode == WorkoutTimerMode.FREE) workoutRuntime.finish(log = true)
     }
 
     fun resetTimer() {
-        timerJob?.cancel()
-        timerAccumulatedMs = 0L
-        timerStartedAtMs = null
-        _uiState.update {
-            it.copy(timerIsRunning = false, timerElapsedSeconds = 0)
-        }
+        if (workoutRuntime.state.value?.mode == WorkoutTimerMode.FREE) workoutRuntime.finish(log = false)
     }
 
-    // --- Guided Interval Training Plan ---
-
     fun toggleGuidedExercise(id: String) {
+        if (workoutRuntime.state.value?.mode == WorkoutTimerMode.GUIDED) return
         _uiState.update { state ->
-            state.copy(
-                guidedExercises = state.guidedExercises.map { ex ->
-                    if (ex.id == id) ex.copy(selected = !ex.selected) else ex
-                }
-            )
+            state.copy(guidedExercises = state.guidedExercises.map { ex ->
+                if (ex.id == id) ex.copy(selected = !ex.selected) else ex
+            })
         }
     }
 
     fun adjustGuidedExerciseDurations(id: String, workSeconds: Int, restSeconds: Int) {
+        if (workoutRuntime.state.value?.mode == WorkoutTimerMode.GUIDED) return
         _uiState.update { state ->
-            state.copy(
-                guidedExercises = state.guidedExercises.map { ex ->
-                    if (ex.id == id) ex.copy(
-                        workSeconds = workSeconds.coerceIn(15, 180),
-                        restSeconds = restSeconds.coerceIn(5, 60)
-                    ) else ex
-                }
-            )
+            state.copy(guidedExercises = state.guidedExercises.map { ex ->
+                if (ex.id == id) ex.copy(workSeconds = workSeconds.coerceIn(15, 180),
+                    restSeconds = restSeconds.coerceIn(5, 60)) else ex
+            })
         }
     }
 
     fun startGuidedSession(onCompleted: (String) -> Unit) {
-        val queue = _uiState.value.guidedExercises.filter { it.selected }
-        if (queue.isEmpty()) return
-        guidedJob?.cancel()
-        val first = queue.first()
-        _uiState.update {
-            it.copy(
-                guidedSession = GuidedSessionState(
-                    isActive = true,
-                    isPaused = false,
-                    queue = queue,
-                    currentIndex = 0,
-                    phase = GuidedPhase.WORK,
-                    remainingSeconds = first.workSeconds,
-                    phaseTotalSeconds = first.workSeconds,
-                    elapsedWorkSeconds = 0
-                )
-            )
+        if (workoutRuntime.state.value != null) {
+            onCompleted("请先结束当前运动计时")
+            return
         }
-        cueTransition(strong = false)
-        launchGuidedLoop(onCompleted)
+        workoutRuntime.startGuided(_uiState.value.guidedExercises.filter { it.selected })
+        if (workoutRuntime.state.value != null) WorkoutTimerService.ensureStarted(getApplication())
     }
 
     fun togglePauseGuided(onCompleted: (String) -> Unit) {
-        val session = _uiState.value.guidedSession
-        if (!session.isActive) return
-        if (session.isPaused) {
-            _uiState.update { it.copy(guidedSession = session.copy(isPaused = false)) }
-            launchGuidedLoop(onCompleted)
-        } else {
-            guidedJob?.cancel()
-            _uiState.update { it.copy(guidedSession = session.copy(isPaused = true)) }
-        }
+        if (workoutRuntime.state.value?.mode != WorkoutTimerMode.GUIDED) return
+        workoutRuntime.togglePause()
+        if (workoutRuntime.state.value != null) WorkoutTimerService.ensureStarted(getApplication())
     }
 
     fun skipGuidedPhase(onCompleted: (String) -> Unit) {
-        val session = _uiState.value.guidedSession
-        if (!session.isActive) return
-        advanceGuidedStep(onCompleted)
+        if (workoutRuntime.state.value?.mode == WorkoutTimerMode.GUIDED) workoutRuntime.skip()
     }
 
     fun stopGuidedSession(logIfProgressed: Boolean, onCompleted: (String) -> Unit) {
-        guidedJob?.cancel()
-        val session = _uiState.value.guidedSession
-        _uiState.update { it.copy(guidedSession = GuidedSessionState()) }
-        if (logIfProgressed && session.elapsedWorkSeconds >= 15) {
-            val mins = ((session.elapsedWorkSeconds + 59) / 60).coerceAtLeast(1)
-            val kcal = (mins * 5).coerceAtLeast(10)
-            addWorkout("轻律跟练计划", WorkoutCategory.STRETCH, mins, kcal, "完成 ${session.currentIndex + 1} 个动作")
-            onCompleted("已记录跟练计划 ${mins} 分钟")
+        if (workoutRuntime.state.value?.mode == WorkoutTimerMode.GUIDED) workoutRuntime.finish(logIfProgressed)
+    }
+
+    // --- Saved workout plans ---
+
+    fun reloadWorkoutPlans() {
+        viewModelScope.launch(dataDispatcher) {
+            val plans = repository.getWorkoutPlansJson()?.let { runCatching { WorkoutPlanCodec.decode(it) }.getOrNull() }.orEmpty()
+            _uiState.update { it.copy(workoutPlans = plans) }
         }
     }
 
-    private fun launchGuidedLoop(onCompleted: (String) -> Unit) {
-        guidedJob?.cancel()
-        guidedJob = viewModelScope.launch {
-            while (true) {
-                delay(1000L)
-                val s = _uiState.value.guidedSession
-                if (!s.isActive || s.isPaused) break
-                val nextRemaining = s.remainingSeconds - 1
-                val nextElapsedWork = if (s.phase == GuidedPhase.WORK) s.elapsedWorkSeconds + 1 else s.elapsedWorkSeconds
-                if (nextRemaining > 0) {
-                    if (nextRemaining <= 3) cueTick()
-                    _uiState.update {
-                        it.copy(
-                            guidedSession = s.copy(
-                                remainingSeconds = nextRemaining,
-                                elapsedWorkSeconds = nextElapsedWork
-                            )
-                        )
-                    }
-                } else {
-                    _uiState.update { it.copy(guidedSession = s.copy(elapsedWorkSeconds = nextElapsedWork)) }
-                    advanceGuidedStep(onCompleted)
-                }
+    fun saveWorkoutPlan(name: String) {
+        val trimmed = name.trim().take(80)
+        val exercises = _uiState.value.guidedExercises.filter { it.selected }
+        if (trimmed.isBlank() || exercises.isEmpty() || workoutRuntime.state.value != null) return
+        viewModelScope.launch(dataDispatcher) {
+            val plans = repository.getWorkoutPlansJson()?.let { runCatching { WorkoutPlanCodec.decode(it) }.getOrNull() }.orEmpty()
+            val existing = plans.firstOrNull { it.name == trimmed }
+            val newPlan = if (existing == null) WorkoutPlan(name = trimmed, exercises = exercises)
+                else existing.copy(exercises = exercises)
+            val next = plans.filterNot { it.id == newPlan.id } + newPlan
+            if (next.size <= 50 && repository.saveWorkoutPlansJson(WorkoutPlanCodec.encode(next))) {
+                _uiState.update { it.copy(workoutPlans = next) }
             }
         }
     }
 
-    private fun advanceGuidedStep(onCompleted: (String) -> Unit) {
-        val s = _uiState.value.guidedSession
-        val currentEx = s.currentExercise ?: return
-        if (s.phase == GuidedPhase.WORK) {
-            if (s.currentIndex >= s.queue.lastIndex) {
-                // Finished all exercises!
-                guidedJob?.cancel()
-                cueTransition(strong = true)
-                val mins = ((s.elapsedWorkSeconds + 59) / 60).coerceAtLeast(1)
-                val kcal = (mins * 6).coerceAtLeast(15)
-                _uiState.update { it.copy(guidedSession = GuidedSessionState()) }
-                addWorkout(
-                    title = "轻律跟练计划 (${s.queue.size}动作)",
-                    category = currentEx.category,
-                    durationMinutes = mins,
-                    caloriesBurned = kcal,
-                    note = "完整跟练打卡"
-                )
-                onCompleted("太棒了！跟练计划已完成并自动记录")
-            } else {
-                // Enter REST phase
-                cueTransition(strong = false)
-                _uiState.update {
-                    it.copy(
-                        guidedSession = s.copy(
-                            phase = GuidedPhase.REST,
-                            remainingSeconds = currentEx.restSeconds,
-                            phaseTotalSeconds = currentEx.restSeconds
-                        )
-                    )
-                }
-            }
-        } else {
-            // Move to next exercise WORK phase
-            val nextIdx = s.currentIndex + 1
-            val nextEx = s.queue.getOrNull(nextIdx) ?: return
-            cueTransition(strong = false)
-            _uiState.update {
-                it.copy(
-                    guidedSession = s.copy(
-                        currentIndex = nextIdx,
-                        phase = GuidedPhase.WORK,
-                        remainingSeconds = nextEx.workSeconds,
-                        phaseTotalSeconds = nextEx.workSeconds
-                    )
-                )
-            }
+    fun loadWorkoutPlan(plan: WorkoutPlan) {
+        if (workoutRuntime.state.value != null) return
+        _uiState.update { state ->
+            val planIds = plan.exercises.map { it.id }.toSet()
+            val merged = plan.exercises.map { it.copy(selected = true) } +
+                HealthPresets.guidedExercises.filterNot { it.id in planIds }.map { it.copy(selected = false) }
+            state.copy(guidedExercises = merged)
         }
     }
 
-    private fun cueTick() {
-        runCatching {
-            val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 45)
-            tg.startTone(ToneGenerator.TONE_PROP_BEEP, 70)
-            viewModelScope.launch {
-                delay(120)
-                runCatching { tg.release() }
+    fun deleteWorkoutPlan(id: String) {
+        viewModelScope.launch(dataDispatcher) {
+            val plans = repository.getWorkoutPlansJson()?.let { runCatching { WorkoutPlanCodec.decode(it) }.getOrNull() }.orEmpty()
+            val next = plans.filterNot { it.id == id }
+            if (repository.saveWorkoutPlansJson(WorkoutPlanCodec.encode(next))) {
+                _uiState.update { it.copy(workoutPlans = next) }
             }
-        }
-    }
-
-    private fun cueTransition(strong: Boolean) {
-        runCatching {
-            val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 65)
-            tg.startTone(
-                if (strong) ToneGenerator.TONE_PROP_ACK else ToneGenerator.TONE_PROP_BEEP2,
-                if (strong) 260 else 150
-            )
-            viewModelScope.launch {
-                delay(350)
-                runCatching { tg.release() }
-            }
-        }
-        runCatching {
-            val app = getApplication<Application>()
-            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                (app.getSystemService(VibratorManager::class.java))?.defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                app.getSystemService(Vibrator::class.java)
-            }
-            vibrator?.vibrate(
-                VibrationEffect.createOneShot(
-                    if (strong) 180L else 70L,
-                    VibrationEffect.DEFAULT_AMPLITUDE
-                )
-            )
         }
     }
 
     // --- Backup / Restore ---
 
-    suspend fun exportBackupJson(): String = withContext(Dispatchers.IO) {
+    suspend fun exportBackupJson(): String = withContext(dataDispatcher) {
         repository.exportBackupJson()
     }
 
+    suspend fun previewBackupJson(jsonString: String) = withContext(dataDispatcher) {
+        repository.previewBackupJson(jsonString)
+    }
+
+    suspend fun readPreRestoreBackupJson(): String? = withContext(dataDispatcher) {
+        repository.readPreRestoreBackupJson()
+    }
+
     fun importBackupJson(jsonString: String, onResult: (Boolean) -> Unit) {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(dataDispatcher) {
             val ok = repository.importBackupJson(jsonString)
             if (ok) {
+                selection.set(Selection(LocalDate.now(), 0))
                 refreshSync(LocalDate.now(), 0)
+                reloadWorkoutPlans()
             }
             withContext(Dispatchers.Main) {
                 onResult(ok)
@@ -795,40 +735,46 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun refresh(date: LocalDate, weekOffset: Int) {
-        viewModelScope.launch(Dispatchers.IO) {
+        selection.set(Selection(date, weekOffset))
+        viewModelScope.launch(dataDispatcher) {
             refreshSync(date, weekOffset)
         }
     }
 
+    @Suppress("UNUSED_PARAMETER")
     private fun refreshSync(date: LocalDate, weekOffset: Int) {
-        val dateStr = date.format(dateFormatter)
-        val anchorEnd = LocalDate.now().plusDays(weekOffset.toLong() * 7L)
+        val target = selection.get()
+        val dateStr = target.date.format(dateFormatter)
+        val anchorEnd = LocalDate.now().plusDays(target.weekOffset.toLong() * 7L)
         val weekDates = (6L downTo 0L).map { anchorEnd.minusDays(it) }
         val loggedDates = repository.getLoggedDates()
         val streak = calculateStreak(loggedDates)
         val reminders = repository.getReminders()
-        val current = _uiState.value
+        val dayWeights = repository.getWeightsByDate(dateStr)
+        val dayWorkouts = repository.getWorkoutsByDate(dateStr)
+        val dayMeals = repository.getMealsByDate(dateStr)
+        val dayWaterCups = repository.getWaterCups(dateStr)
+        val dayStatus = repository.getDailyStatus(dateStr)
+        val allWeights = repository.getAllWeights()
+        val allWorkouts = repository.getAllWorkouts()
+        val allDailyStatuses = repository.getAllDailyStatuses()
+        val mealRecordDates = repository.getMealRecordDates()
+        val recentMeals = repository.getRecentMeals(8)
+        val favoriteFoods = repository.getFavoriteFoods()
+        val weeklySummaries = repository.getWeeklySummaries(LocalDate.now())
+        val goals = repository.getGoals()
 
-        _uiState.value = current.copy(
-            isLoaded = true,
-            selectedDate = date,
-            weekOffset = weekOffset,
-            weekDates = weekDates,
-            dayWeights = repository.getWeightsByDate(dateStr),
-            dayWorkouts = repository.getWorkoutsByDate(dateStr),
-            dayMeals = repository.getMealsByDate(dateStr),
-            dayWaterCups = repository.getWaterCups(dateStr),
-            dayStatus = repository.getDailyStatus(dateStr),
-            allWeights = repository.getAllWeights(),
-            allWorkouts = repository.getAllWorkouts(),
-            recentMeals = repository.getRecentMeals(8),
-            favoriteFoods = repository.getFavoriteFoods(),
-            reminders = reminders,
-            weeklySummaries = repository.getWeeklySummaries(LocalDate.now()),
-            loggedDates = loggedDates,
-            streakDays = streak,
-            goals = repository.getGoals()
-        )
+        _uiState.update { live ->
+            if (selection.get() != target) live else live.copy(
+                isLoaded = true, selectedDate = target.date, weekOffset = target.weekOffset,
+                weekDates = weekDates, dayWeights = dayWeights, dayWorkouts = dayWorkouts,
+                dayMeals = dayMeals, dayWaterCups = dayWaterCups, dayStatus = dayStatus,
+                allWeights = allWeights, allWorkouts = allWorkouts, allDailyStatuses = allDailyStatuses, mealRecordDates = mealRecordDates,
+                recentMeals = recentMeals, favoriteFoods = favoriteFoods, reminders = reminders,
+                weeklySummaries = weeklySummaries, loggedDates = loggedDates, streakDays = streak, goals = goals
+            )
+        }
+        runCatching { QingLvWidgetProvider.refreshAll(getApplication()) }
     }
 
     private fun calculateStreak(loggedDates: Set<String>): Int {

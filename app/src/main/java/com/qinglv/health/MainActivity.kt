@@ -1,10 +1,14 @@
 package com.qinglv.health
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import android.view.WindowManager
+import com.qinglv.health.data.PrivacySettings
+import androidx.fragment.app.FragmentActivity
+import androidx.activity.viewModels
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -56,6 +60,8 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
@@ -85,8 +91,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.viewmodel.compose.viewModel
 import com.qinglv.health.data.AppUpdater
+import com.qinglv.health.data.BackupPreview
+import com.qinglv.health.data.EncryptedBackup
+import com.qinglv.health.widget.QingLvWidgetProvider
 import com.qinglv.health.data.MealType
 import com.qinglv.health.data.ThemeMode
 import com.qinglv.health.data.WeightConverter
@@ -99,7 +107,11 @@ import com.qinglv.health.ui.components.AddWorkoutSheet
 import com.qinglv.health.ui.components.AmbientBlurBackground
 import com.qinglv.health.ui.components.AppUpdateSheet
 import com.qinglv.health.ui.components.DailyStatusSheet
-import com.qinglv.health.ui.components.FoodLibrarySheet
+import com.qinglv.health.ui.components.EnhancedFoodLibrarySheet
+import com.qinglv.health.ui.components.BackupPasswordDialog
+import com.qinglv.health.ui.components.LocalPrivacyScreenLocked
+import com.qinglv.health.ui.components.PrivacyGate
+import com.qinglv.health.ui.components.PrivacySettingsDialog
 import com.qinglv.health.ui.components.GoalsSettingsSheet
 import com.qinglv.health.ui.components.QuickAddHubSheet
 import com.qinglv.health.ui.components.RemindersSheet
@@ -118,13 +130,35 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
+    private val healthViewModel: HealthViewModel by viewModels()
+    private var widgetAction by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (PrivacySettings.isEnabled(this)) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        widgetAction = intent.getStringExtra(QingLvWidgetProvider.EXTRA_ACTION)
+            ?.takeIf { it == QingLvWidgetProvider.ACTION_QUICK_ADD || it == QingLvWidgetProvider.ACTION_WEIGHT }
+        intent.removeExtra(QingLvWidgetProvider.EXTRA_ACTION)
         enableEdgeToEdge()
         setContent {
-            QingLvRoot(activity = this)
+            QingLvRoot(activity = this, viewModel = healthViewModel, widgetAction = widgetAction,
+                onWidgetActionConsumed = { widgetAction = null })
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        widgetAction = intent.getStringExtra(QingLvWidgetProvider.EXTRA_ACTION)
+            ?.takeIf { it == QingLvWidgetProvider.ACTION_QUICK_ADD || it == QingLvWidgetProvider.ACTION_WEIGHT }
+        intent.removeExtra(QingLvWidgetProvider.EXTRA_ACTION)
+        healthViewModel.refreshCurrentData()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        healthViewModel.refreshCurrentData()
     }
 }
 
@@ -141,8 +175,10 @@ private enum class BottomTab(
 
 @Composable
 private fun QingLvRoot(
-    activity: ComponentActivity,
-    viewModel: HealthViewModel = viewModel()
+    activity: FragmentActivity,
+    viewModel: HealthViewModel,
+    widgetAction: String?,
+    onWidgetActionConsumed: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val systemDark = isSystemInDarkTheme()
@@ -167,6 +203,7 @@ private fun QingLvRoot(
     }
 
     QingLvTheme(themeMode = uiState.goals.themeMode) {
+      PrivacyGate(activity = activity) {
         if (!uiState.isLoaded) {
             Box(modifier = Modifier.fillMaxSize()) {
                 AmbientBlurBackground()
@@ -178,20 +215,53 @@ private fun QingLvRoot(
                 }
             )
         } else {
-            QingLvMainContent(viewModel = viewModel)
+            QingLvMainContent(viewModel = viewModel, widgetAction = widgetAction,
+                onWidgetActionConsumed = onWidgetActionConsumed)
         }
+      }
     }
 }
 
 @Composable
-private fun QingLvMainContent(viewModel: HealthViewModel) {
+private fun QingLvMainContent(
+    viewModel: HealthViewModel,
+    widgetAction: String?,
+    onWidgetActionConsumed: () -> Unit
+) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    val privacyLocked = LocalPrivacyScreenLocked.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
     var currentTab by remember { mutableStateOf(BottomTab.TODAY) }
     var activeSheet by remember { mutableStateOf<ActiveSheet>(ActiveSheet.None) }
+    var showPrivacySettings by remember { mutableStateOf(false) }
+    var showBackupChoice by remember { mutableStateOf(false) }
+    var showExportPassword by remember { mutableStateOf(false) }
+    var pendingEncryptedImport by remember { mutableStateOf<String?>(null) }
+    var pendingImport by remember { mutableStateOf<Pair<String, BackupPreview>?>(null) }
+    var exportPayload by remember { mutableStateOf<String?>(null) }
+    var backupBusy by remember { mutableStateOf(false) }
+    var backupError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(widgetAction, uiState.selectedDate, privacyLocked) {
+        if (privacyLocked || widgetAction == null) return@LaunchedEffect
+        if (uiState.selectedDate != LocalDate.now()) {
+            viewModel.jumpToToday()
+            return@LaunchedEffect
+        }
+        when (widgetAction) {
+            QingLvWidgetProvider.ACTION_QUICK_ADD -> {
+                viewModel.jumpToToday(); currentTab = BottomTab.TODAY; activeSheet = ActiveSheet.QuickHub
+                onWidgetActionConsumed()
+            }
+            QingLvWidgetProvider.ACTION_WEIGHT -> {
+                viewModel.jumpToToday(); currentTab = BottomTab.TODAY; activeSheet = ActiveSheet.WeightEditor(null, LocalDate.now())
+                onWidgetActionConsumed()
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.checkForUpdate(silent = true)
@@ -221,6 +291,10 @@ private fun QingLvMainContent(viewModel: HealthViewModel) {
         }
     }
 
+    LaunchedEffect(uiState.workoutEvent?.first) {
+        uiState.workoutEvent?.second?.let { showInfoSnackbar(it) }
+    }
+
     val notificationPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -244,18 +318,53 @@ private fun QingLvMainContent(viewModel: HealthViewModel) {
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
-        if (uri != null) {
+        val payload = exportPayload
+        exportPayload = null
+        if (uri != null && payload != null) {
             scope.launch {
-                val ok = runCatching {
-                    val json = viewModel.exportBackupJson()
-                    withContext(Dispatchers.IO) {
-                        context.contentResolver.openOutputStream(uri)?.use { out ->
-                            out.write(json.toByteArray(Charsets.UTF_8))
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                            out.write(payload.toByteArray(Charsets.UTF_8))
                         } ?: error("Cannot open output stream")
-                    }
-                }.isSuccess
+                    }.isSuccess
+                }
                 showInfoSnackbar(if (ok) "数据备份已导出" else "导出失败，请重试")
             }
+        } else if (uri != null) showInfoSnackbar("备份状态已失效，请重新导出")
+    }
+
+    fun prepareExport(password: String? = null) {
+        if (backupBusy) return
+        backupBusy = true
+        backupError = null
+        scope.launch {
+            val result = runCatching {
+                val plain = viewModel.exportBackupJson()
+                if (password == null) plain else withContext(Dispatchers.IO) {
+                    val chars = password.toCharArray()
+                    try { EncryptedBackup.encrypt(plain, chars) } finally { chars.fill('\u0000') }
+                }
+            }
+            backupBusy = false
+            result.onSuccess { payload ->
+                showExportPassword = false
+                showBackupChoice = false
+                exportPayload = payload
+                val stamp = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)
+                exportLauncher.launch("qinglv-backup-$stamp${if (password != null) "-encrypted" else ""}.json")
+            }.onFailure {
+                if (showExportPassword) backupError = "加密备份失败，请检查密码后重试"
+                else showInfoSnackbar("导出备份失败，请重试")
+            }
+        }
+    }
+
+    fun previewImport(json: String) {
+        scope.launch {
+            val preview = viewModel.previewBackupJson(json)
+            preview.onSuccess { pendingImport = json to it }
+                .onFailure { showInfoSnackbar(it.message ?: "备份格式无效，未修改任何数据") }
         }
     }
 
@@ -264,24 +373,95 @@ private fun QingLvMainContent(viewModel: HealthViewModel) {
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                val json = withContext(Dispatchers.IO) {
+                val result = withContext(Dispatchers.IO) {
                     runCatching {
-                        context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
-                            it.readText()
-                        }
-                    }.getOrNull()
-                }
-                if (json != null) {
-                    viewModel.importBackupJson(json) { ok ->
-                        showInfoSnackbar(if (ok) "数据已成功恢复" else "备份文件格式无效")
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            val out = java.io.ByteArrayOutputStream()
+                            val buffer = ByteArray(8192)
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                require(out.size() + count <= EncryptedBackup.MAX_ENVELOPE_BYTES) { "备份文件过大" }
+                                out.write(buffer, 0, count)
+                            }
+                            out.toString("UTF-8")
+                        } ?: error("无法读取备份文件")
                     }
-                } else {
-                    showInfoSnackbar("无法读取备份文件")
                 }
+                result.onSuccess { raw ->
+                    if (EncryptedBackup.isEncrypted(raw)) {
+                        backupError = null
+                        pendingEncryptedImport = raw
+                    } else previewImport(raw)
+                }.onFailure { showInfoSnackbar(it.message ?: "无法读取备份文件") }
             }
         }
     }
 
+    if (!privacyLocked) {
+    if (showPrivacySettings) PrivacySettingsDialog(onDismiss = { showPrivacySettings = false })
+    if (showBackupChoice) AlertDialog(
+        onDismissRequest = { if (!backupBusy) showBackupChoice = false },
+        title = { Text("选择备份方式") },
+        text = { Text("备份包含体重、饮食及其他健康信息。普通备份可直接阅读；加密备份需要密码才能恢复，请妥善保管密码。") },
+        confirmButton = { TextButton(enabled = !backupBusy, onClick = {
+            showBackupChoice = false; backupError = null; showExportPassword = true
+        }) { Text("加密备份") } },
+        dismissButton = { TextButton(enabled = !backupBusy, onClick = { prepareExport() }) { Text("普通备份") } }
+    )
+    if (showExportPassword) BackupPasswordDialog(
+        isExport = true, error = backupError, busy = backupBusy,
+        onConfirm = { prepareExport(it) },
+        onDismiss = { if (!backupBusy) { showExportPassword = false; backupError = null } }
+    )
+    pendingEncryptedImport?.let { encrypted ->
+        BackupPasswordDialog(
+            isExport = false, error = backupError, busy = backupBusy,
+            onDismiss = { if (!backupBusy) { pendingEncryptedImport = null; backupError = null } },
+            onConfirm = { password ->
+                if (!backupBusy) {
+                    backupBusy = true
+                    backupError = null
+                    scope.launch {
+                        val decrypted = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val chars = password.toCharArray()
+                                try { EncryptedBackup.decrypt(encrypted, chars) }
+                                finally { chars.fill('\u0000') }
+                            }
+                        }
+                        backupBusy = false
+                        decrypted.onSuccess {
+                            pendingEncryptedImport = null
+                            previewImport(it)
+                        }.onFailure { backupError = "密码错误或备份损坏，现有数据未修改" }
+                    }
+                }
+            }
+        )
+    }
+    pendingImport?.let { (json, preview) ->
+        AlertDialog(
+            onDismissRequest = { if (!backupBusy) pendingImport = null },
+            title = { Text("确认恢复健康记录？") },
+            text = { Text(preview.summary + "\n\n恢复会替换此备份包含的记录类型。恢复前会自动保留现有数据的本地快照。") },
+            confirmButton = { TextButton(enabled = !backupBusy, onClick = {
+                if (uiState.guidedSession.isActive || uiState.timerHasSession) {
+                    showInfoSnackbar("请先结束当前运动，再恢复数据")
+                } else {
+                backupBusy = true
+                viewModel.importBackupJson(json) { ok ->
+                    backupBusy = false
+                    pendingImport = null
+                    showInfoSnackbar(if (ok) "数据已成功恢复" else "恢复失败，未覆盖原数据")
+                }
+                }
+            }) { Text(if (backupBusy) "恢复中…" else "确认恢复") } },
+            dismissButton = { TextButton(enabled = !backupBusy, onClick = { pendingImport = null }) { Text("取消") } }
+        )
+    }
+
+    }
     Box(modifier = Modifier.fillMaxSize()) {
         AmbientBlurBackground()
 
@@ -404,6 +584,7 @@ private fun QingLvMainContent(viewModel: HealthViewModel) {
                         onToggleGuidedExercise = viewModel::toggleGuidedExercise,
                         onAdjustGuidedDuration = viewModel::adjustGuidedExerciseDurations,
                         onStartGuidedSession = {
+                            ensureNotificationPermission()
                             viewModel.startGuidedSession { msg -> showInfoSnackbar(msg) }
                         },
                         onTogglePauseGuided = {
@@ -418,13 +599,15 @@ private fun QingLvMainContent(viewModel: HealthViewModel) {
                             }
                         },
                         onSelectTimerPreset = viewModel::selectTimerPreset,
-                        onToggleTimer = viewModel::toggleTimer,
+                        onToggleTimer = { ensureNotificationPermission(); viewModel.toggleTimer() },
                         onFinishTimer = {
                             viewModel.finishTimerAndLog()
-                            showInfoSnackbar("自由计时运动已自动记录")
                         },
                         onResetTimer = viewModel::resetTimer,
                         onQuickLogWorkout = viewModel::addWorkout,
+                        onSaveWorkoutPlan = viewModel::saveWorkoutPlan,
+                        onLoadWorkoutPlan = viewModel::loadWorkoutPlan,
+                        onDeleteWorkoutPlan = viewModel::deleteWorkoutPlan,
                         onEditWorkout = { activeSheet = ActiveSheet.WorkoutEditor(it) },
                         onDeleteWorkout = { entry ->
                             viewModel.deleteWorkoutEntry(entry)
@@ -441,6 +624,9 @@ private fun QingLvMainContent(viewModel: HealthViewModel) {
                             activeSheet = ActiveSheet.MealEditor(null, mealType)
                         },
                         onQuickAddFood = viewModel::addMeal,
+                        onAddMealCombo = { combo -> viewModel.addMealCombo(combo) { ok ->
+                            showInfoSnackbar(if (ok) "常用餐已添加" else "添加失败，请重试")
+                        } },
                         onEditMeal = { activeSheet = ActiveSheet.MealEditor(it) },
                         onDeleteMeal = { entry ->
                             viewModel.deleteMealEntry(entry)
@@ -452,7 +638,7 @@ private fun QingLvMainContent(viewModel: HealthViewModel) {
                     BottomTab.TRENDS -> TrendsScreen(
                         uiState = uiState,
                         onToggleWeightUnit = viewModel::toggleWeightUnit,
-                        onAddWeight = { activeSheet = ActiveSheet.WeightEditor(null) },
+                        onAddWeight = { activeSheet = ActiveSheet.WeightEditor(null, LocalDate.now()) },
                         onEditWeight = { activeSheet = ActiveSheet.WeightEditor(it) },
                         onDeleteWeight = { entry ->
                             val label = WeightConverter.formatWithUnit(entry.weightKg, uiState.weightUnit)
@@ -501,6 +687,7 @@ private fun QingLvMainContent(viewModel: HealthViewModel) {
         }
     }
 
+    if (!privacyLocked) {
     when (val sheet = activeSheet) {
         is ActiveSheet.QuickHub -> QuickAddHubSheet(
             onDismiss = { activeSheet = ActiveSheet.None },
@@ -513,7 +700,9 @@ private fun QingLvMainContent(viewModel: HealthViewModel) {
 
         is ActiveSheet.WeightEditor -> AddWeightSheet(
             editing = sheet.editing,
-            initialWeightKg = uiState.latestWeightKg,
+            initialWeightKg = if (sheet.dateOverride != null)
+                uiState.allWeights.lastOrNull { it.date <= sheet.dateOverride.toString() }?.weightKg
+                else uiState.latestWeightKg,
             weightUnit = uiState.weightUnit,
             onToggleUnit = viewModel::toggleWeightUnit,
             onDismiss = { activeSheet = ActiveSheet.None },
@@ -522,7 +711,7 @@ private fun QingLvMainContent(viewModel: HealthViewModel) {
                 if (editing != null) {
                     viewModel.updateWeight(editing.id, weightKg, note)
                 } else {
-                    viewModel.addWeight(weightKg, note)
+                    viewModel.addWeight(weightKg, note, sheet.dateOverride ?: uiState.selectedDate)
                 }
             }
         )
@@ -554,7 +743,7 @@ private fun QingLvMainContent(viewModel: HealthViewModel) {
             }
         )
 
-        is ActiveSheet.FoodSearch -> FoodLibrarySheet(
+        is ActiveSheet.FoodSearch -> EnhancedFoodLibrarySheet(
             initialMealType = sheet.initialMealType,
             favoriteFoods = uiState.favoriteFoods,
             onToggleFavorite = viewModel::toggleFavoriteFood,
@@ -590,12 +779,19 @@ private fun QingLvMainContent(viewModel: HealthViewModel) {
             onOpenReminders = { activeSheet = ActiveSheet.RemindersManager },
             onExportBackup = {
                 activeSheet = ActiveSheet.None
-                val stamp = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE)
-                exportLauncher.launch("qinglv-backup-$stamp.json")
+                showBackupChoice = true
             },
             onImportBackup = {
                 activeSheet = ActiveSheet.None
                 importLauncher.launch(arrayOf("application/json", "*/*"))
+            },
+            onOpenPrivacy = { activeSheet = ActiveSheet.None; showPrivacySettings = true },
+            onRecoverBackup = {
+                activeSheet = ActiveSheet.None
+                scope.launch {
+                    val json = viewModel.readPreRestoreBackupJson()
+                    if (json == null) showInfoSnackbar("暂无恢复前快照") else previewImport(json)
+                }
             },
             onCheckUpdate = {
                 viewModel.checkForUpdate(silent = false) { msg ->
@@ -618,6 +814,7 @@ private fun QingLvMainContent(viewModel: HealthViewModel) {
         onOpenInBrowser = { url -> AppUpdater.openInBrowser(context, url) },
         onDismiss = viewModel::dismissUpdateDialog
     )
+    }
 }
 
 @Composable

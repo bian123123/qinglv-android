@@ -3,6 +3,8 @@ package com.qinglv.health.data
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import android.util.AtomicFile
+import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.DayOfWeek
@@ -10,7 +12,10 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 class HealthRepository(context: Context) {
-    private val dbHelper = HealthDatabaseHelper(context.applicationContext)
+    private val appContext = context.applicationContext
+    private val dbHelper = HealthDatabaseHelper(appContext)
+
+    fun close() { dbHelper.close() }
 
     fun getAllWeights(): List<WeightEntry> {
         val list = mutableListOf<WeightEntry>()
@@ -141,6 +146,41 @@ class HealthRepository(context: Context) {
         return dbHelper.writableDatabase.insert("workouts", null, values)
     }
 
+    // Completion delivered by an OS service may be retried after process death.
+    // Match the stable session timestamp and metadata within a single transaction.
+    fun addTimedWorkoutOnce(
+        date: String,
+        title: String,
+        category: WorkoutCategory,
+        durationMinutes: Int,
+        caloriesBurned: Int,
+        note: String,
+        createdAt: Long
+    ) {
+        val db = dbHelper.writableDatabase
+        db.beginTransaction()
+        try {
+            val exists = db.rawQuery(
+                "SELECT id FROM workouts WHERE created_at=? AND date=? AND title=? AND note=? LIMIT 1",
+                arrayOf(createdAt.toString(), date, title.trim(), note.trim())
+            ).use { it.moveToFirst() }
+            if (!exists) {
+                db.insertOrThrow("workouts", null, ContentValues().apply {
+                    put("date", date)
+                    put("title", title.trim())
+                    put("category", category.name)
+                    put("duration_minutes", durationMinutes)
+                    put("calories_burned", caloriesBurned)
+                    put("note", note.trim())
+                    put("created_at", createdAt)
+                })
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun updateWorkout(
         id: Long,
         title: String,
@@ -264,6 +304,68 @@ class HealthRepository(context: Context) {
         dbHelper.writableDatabase.delete("meals", "id = ?", arrayOf(id.toString()))
     }
 
+    // --- Custom Foods & Meal Templates ---
+    private fun readJsonModels(table: String): List<JSONObject> {
+        return dbHelper.readableDatabase.rawQuery("SELECT json FROM $table ORDER BY rowid ASC", null).use { c ->
+            buildList { while (c.moveToNext()) add(JSONObject(c.getString(0))) }
+        }
+    }
+
+    private fun saveJsonModel(table: String, id: String, json: JSONObject): Boolean =
+        dbHelper.writableDatabase.insertWithOnConflict(
+            table, null, ContentValues().apply { put("id", id); put("json", json.toString()) },
+            SQLiteDatabase.CONFLICT_REPLACE
+        ) != -1L
+
+    fun getCustomFoods(): List<CustomFood> = readJsonModels("custom_foods").map(DietDataCodec::decodeCustomFood)
+    fun saveCustomFood(food: CustomFood): Boolean =
+        runCatching { saveJsonModel("custom_foods", food.id, DietDataCodec.encodeCustomFood(food)) }.getOrDefault(false)
+    fun deleteCustomFood(id: String): Boolean =
+        dbHelper.writableDatabase.delete("custom_foods", "id=?", arrayOf(id)) > 0
+
+    fun getMealCombos(): List<MealCombo> = readJsonModels("meal_combos").map(DietDataCodec::decodeMealCombo)
+    fun saveMealCombo(combo: MealCombo): Boolean =
+        runCatching { saveJsonModel("meal_combos", combo.id, DietDataCodec.encodeMealCombo(combo)) }.getOrDefault(false)
+    fun deleteMealCombo(id: String): Boolean =
+        dbHelper.writableDatabase.delete("meal_combos", "id=?", arrayOf(id)) > 0
+
+    fun addMealCombo(date: String, combo: MealCombo): Boolean = runCatching {
+        DietDataCodec.encodeMealCombo(combo) // validates all items before writing
+        val db = dbHelper.writableDatabase
+        db.beginTransaction()
+        try {
+            combo.items.forEach { item ->
+                db.insertOrThrow("meals", null, ContentValues().apply {
+                    put("date", date)
+                    put("meal_type", combo.mealType.name)
+                    put("name", item.name)
+                    put("calories", item.calories)
+                    put("protein_g", item.proteinG)
+                    put("carbs_g", item.carbsG)
+                    put("fat_g", item.fatG)
+                    put("created_at", System.currentTimeMillis())
+                })
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        true
+    }.getOrDefault(false)
+
+    fun getWorkoutPlansJson(): String? =
+        dbHelper.readableDatabase.rawQuery("SELECT json FROM workout_plans WHERE id=1", null).use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+
+    fun saveWorkoutPlansJson(json: String): Boolean = runCatching {
+        WorkoutPlanCodec.validate(json)
+        dbHelper.writableDatabase.insertWithOnConflict(
+            "workout_plans", null, ContentValues().apply { put("id", 1); put("json", json) },
+            SQLiteDatabase.CONFLICT_REPLACE
+        ) != -1L
+    }.getOrDefault(false)
+
     // --- Favorite Foods ---
 
     fun getFavoriteFoods(): List<FavoriteFood> {
@@ -339,6 +441,22 @@ class HealthRepository(context: Context) {
         return DailyStatus(date = date)
     }
 
+    fun getAllDailyStatuses(): List<DailyStatus> =
+        dbHelper.readableDatabase.rawQuery(
+            "SELECT date, body_fat, waist_cm, sleep_hours, mood_tags, note FROM daily_status ORDER BY date ASC", null
+        ).use { c ->
+            buildList {
+                while (c.moveToNext()) add(DailyStatus(
+                    date = c.getString(0),
+                    bodyFatPercent = if (c.isNull(1)) null else c.getFloat(1),
+                    waistCm = if (c.isNull(2)) null else c.getFloat(2),
+                    sleepHours = if (c.isNull(3)) null else c.getFloat(3),
+                    moodTags = c.getString(4).split("|").filter { it.isNotBlank() },
+                    note = c.getString(5)
+                ))
+            }
+        }
+
     fun saveDailyStatus(status: DailyStatus) {
         if (status.isEmpty) {
             dbHelper.writableDatabase.delete("daily_status", "date = ?", arrayOf(status.date))
@@ -385,6 +503,31 @@ class HealthRepository(context: Context) {
             SQLiteDatabase.CONFLICT_REPLACE
         )
     }
+
+    /** Atomic read/modify/write prevents fast repeated taps from losing cups. */
+    fun adjustWaterCups(date: String, delta: Int): Int {
+        val db = dbHelper.writableDatabase
+        db.beginTransaction()
+        try {
+            val current = db.rawQuery("SELECT cups FROM water WHERE date = ?", arrayOf(date)).use {
+                if (it.moveToFirst()) it.getInt(0) else 0
+            }
+            val next = (current.toLong() + delta.toLong()).coerceIn(0L, 30L).toInt()
+            db.insertWithOnConflict(
+                "water", null, ContentValues().apply { put("date", date); put("cups", next) },
+                SQLiteDatabase.CONFLICT_REPLACE
+            ).also { check(it != -1L) { "无法保存饮水记录" } }
+            db.setTransactionSuccessful()
+            return next
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun getMealRecordDates(): Set<String> =
+        dbHelper.readableDatabase.rawQuery("SELECT DISTINCT date FROM meals", null).use { c ->
+            buildSet { while (c.moveToNext()) add(c.getString(0)) }
+        }
 
     // --- Weekly Summary ---
 
@@ -544,13 +687,23 @@ class HealthRepository(context: Context) {
             null,
             values,
             SQLiteDatabase.CONFLICT_REPLACE
-        )
+        ).also { check(it != -1L) { "无法保存健康目标" } }
     }
 
     fun exportBackupJson(): String {
+        val db = dbHelper.writableDatabase
+        db.beginTransactionNonExclusive()
+        return try {
+            exportBackupSnapshot().also { db.setTransactionSuccessful() }
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun exportBackupSnapshot(): String {
         val root = JSONObject()
         root.put("app", "QingLv")
-        root.put("schemaVersion", 4)
+        root.put("schemaVersion", 5)
         root.put("exportedAt", System.currentTimeMillis())
 
         val goals = getGoals()
@@ -654,26 +807,79 @@ class HealthRepository(context: Context) {
         }
         root.put("favoriteFoods", favArr)
 
+        root.put("reminders", JSONArray().apply {
+            getReminders().forEach { r -> put(JSONObject().apply {
+                put("id", r.id)
+                put("title", r.title)
+                put("subtitle", r.subtitle)
+                put("hour", r.hour)
+                put("minute", r.minute)
+                put("enabled", r.enabled)
+            }) }
+        })
+        root.put("customFoods", JSONArray().apply {
+            getCustomFoods().forEach { put(DietDataCodec.encodeCustomFood(it)) }
+        })
+        root.put("mealCombos", JSONArray().apply {
+            getMealCombos().forEach { put(DietDataCodec.encodeMealCombo(it)) }
+        })
+        root.put("workoutPlans", getWorkoutPlansJson() ?: "[]")
         return root.toString(2)
     }
 
+    fun previewBackupJson(jsonString: String): Result<BackupPreview> =
+        runCatching { BackupValidator.validate(jsonString).preview }
+
+    private fun preRestoreBackupFile(): AtomicFile =
+        AtomicFile(File(appContext.noBackupFilesDir, "qinglv-before-restore.json"))
+
+    /** The newest pre-restore snapshot is kept in private local storage. */
+    fun readPreRestoreBackupJson(): String? = runCatching {
+        preRestoreBackupFile().openRead().bufferedReader(Charsets.UTF_8).use { it.readText() }
+    }.getOrNull()
+
+    private fun writePreRestoreBackup(json: String) {
+        val file = preRestoreBackupFile()
+        val stream = file.startWrite()
+        try {
+            stream.write(json.toByteArray(Charsets.UTF_8))
+            file.finishWrite(stream)
+        } catch (error: Throwable) {
+            file.failWrite(stream)
+            throw error
+        }
+    }
+
     fun importBackupJson(jsonString: String): Boolean = runCatching {
-        val root = JSONObject(jsonString)
+        val validated = BackupValidator.validate(jsonString) // no database writes before validation
+        val root = validated.root
         val db = dbHelper.writableDatabase
+        var previousReminderIds = emptySet<String>()
         db.beginTransaction()
         try {
+            // Abort and keep every original row if saving the recovery snapshot fails.
+            val recoverySnapshot = exportBackupSnapshot()
+            // Verify recovery is readable by the same restore path before proceeding.
+            BackupValidator.validate(recoverySnapshot)
+            writePreRestoreBackup(recoverySnapshot)
+            previousReminderIds = getReminders().map { it.id }.toSet()
             db.delete("weights", null, null)
             db.delete("workouts", null, null)
             db.delete("meals", null, null)
             db.delete("water", null, null)
-            db.delete("daily_status", null, null)
-            db.delete("favorite_foods", null, null)
+            // Legacy backups did not know newer tables; keep the current data in
+            // categories absent from that version rather than erase it.
+            if (root.has("dailyStatus")) db.delete("daily_status", null, null)
+            if (root.has("favoriteFoods")) db.delete("favorite_foods", null, null)
+            if (root.has("reminders")) db.delete("reminders", null, null)
+            if (root.has("customFoods")) db.delete("custom_foods", null, null)
+            if (root.has("mealCombos")) db.delete("meal_combos", null, null)
+            if (root.has("workoutPlans")) db.delete("workout_plans", null, null)
 
             root.optJSONObject("goals")?.let { g ->
                 val unit = runCatching { WeightUnit.valueOf(g.optString("weightUnit", "KG")) }
                     .getOrDefault(WeightUnit.KG)
-                val theme = runCatching { ThemeMode.valueOf(g.optString("themeMode", "SYSTEM")) }
-                    .getOrDefault(ThemeMode.SYSTEM)
+                val theme = if (g.has("themeMode")) ThemeMode.valueOf(g.getString("themeMode")) else getGoals().themeMode
                 saveGoals(
                     UserGoals(
                         heightCm = g.optDouble("heightCm", 170.0).toFloat(),
@@ -684,7 +890,7 @@ class HealthRepository(context: Context) {
                         badgeChar = g.optString("badgeChar", "律").ifBlank { "律" },
                         weightUnit = unit,
                         themeMode = theme,
-                        onboardingDone = true
+                        onboardingDone = g.optBoolean("onboardingDone", true)
                     )
                 )
             }
@@ -692,7 +898,7 @@ class HealthRepository(context: Context) {
             root.optJSONArray("weights")?.let { arr ->
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
-                    db.insert("weights", null, ContentValues().apply {
+                    db.insertOrThrow("weights", null, ContentValues().apply {
                         put("date", o.getString("date"))
                         put("weight_kg", o.getDouble("weightKg").toFloat())
                         put("note", o.optString("note", ""))
@@ -704,7 +910,7 @@ class HealthRepository(context: Context) {
             root.optJSONArray("workouts")?.let { arr ->
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
-                    db.insert("workouts", null, ContentValues().apply {
+                    db.insertOrThrow("workouts", null, ContentValues().apply {
                         put("date", o.getString("date"))
                         put("title", o.getString("title"))
                         put("category", o.optString("category", WorkoutCategory.CARDIO.name))
@@ -719,7 +925,7 @@ class HealthRepository(context: Context) {
             root.optJSONArray("meals")?.let { arr ->
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
-                    db.insert("meals", null, ContentValues().apply {
+                    db.insertOrThrow("meals", null, ContentValues().apply {
                         put("date", o.getString("date"))
                         put("meal_type", o.optString("mealType", MealType.LUNCH.name))
                         put("name", o.getString("name"))
@@ -735,14 +941,13 @@ class HealthRepository(context: Context) {
             root.optJSONArray("water")?.let { arr ->
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
-                    db.insertWithOnConflict(
+                    db.insertOrThrow(
                         "water",
                         null,
                         ContentValues().apply {
                             put("date", o.getString("date"))
                             put("cups", o.optInt("cups", 0))
-                        },
-                        SQLiteDatabase.CONFLICT_REPLACE
+                        }
                     )
                 }
             }
@@ -750,7 +955,7 @@ class HealthRepository(context: Context) {
             root.optJSONArray("dailyStatus")?.let { arr ->
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
-                    db.insertWithOnConflict(
+                    db.insertOrThrow(
                         "daily_status",
                         null,
                         ContentValues().apply {
@@ -760,8 +965,7 @@ class HealthRepository(context: Context) {
                             if (o.has("sleepHours")) put("sleep_hours", o.getDouble("sleepHours").toFloat())
                             put("mood_tags", o.optString("moodTags", ""))
                             put("note", o.optString("note", ""))
-                        },
-                        SQLiteDatabase.CONFLICT_REPLACE
+                        }
                     )
                 }
             }
@@ -769,7 +973,7 @@ class HealthRepository(context: Context) {
             root.optJSONArray("favoriteFoods")?.let { arr ->
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
-                    db.insertWithOnConflict(
+                    db.insertOrThrow(
                         "favorite_foods",
                         null,
                         ContentValues().apply {
@@ -780,15 +984,46 @@ class HealthRepository(context: Context) {
                             put("protein_g", o.optInt("proteinG", 0))
                             put("carbs_g", o.optInt("carbsG", 0))
                             put("fat_g", o.optInt("fatG", 0))
-                        },
-                        SQLiteDatabase.CONFLICT_REPLACE
+                        }
                     )
                 }
             }
 
+            root.optJSONArray("reminders")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    db.insertOrThrow("reminders", null, ContentValues().apply {
+                        put("id", o.getString("id"))
+                        put("title", o.getString("title"))
+                        put("subtitle", o.getString("subtitle"))
+                        put("hour", o.getInt("hour"))
+                        put("minute", o.getInt("minute"))
+                        put("enabled", if (o.getBoolean("enabled")) 1 else 0)
+                    })
+                }
+            }
+            root.optJSONArray("customFoods")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    check(saveCustomFood(DietDataCodec.decodeCustomFood(arr.getJSONObject(i))))
+                }
+            }
+            root.optJSONArray("mealCombos")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    check(saveMealCombo(DietDataCodec.decodeMealCombo(arr.getJSONObject(i))))
+                }
+            }
+            if (root.has("workoutPlans")) check(saveWorkoutPlansJson(root.getString("workoutPlans")))
+
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
+        }
+        // Scheduling is a side effect after commit. Failure must not claim that
+        // the data restore rolled back; startup and boot will retry scheduling.
+        runCatching {
+            val reminders = getReminders()
+            (previousReminderIds - reminders.map { it.id }.toSet()).forEach { ReminderManager.cancel(appContext, it) }
+            ReminderManager.syncAll(appContext, reminders)
         }
         true
     }.getOrDefault(false)

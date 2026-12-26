@@ -30,30 +30,46 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.qinglv.health.data.ComboFood
+import com.qinglv.health.data.HealthRepository
+import com.qinglv.health.data.MealCombo
 import com.qinglv.health.data.MealEntry
 import com.qinglv.health.data.MealType
 import com.qinglv.health.ui.HealthUiState
 import com.qinglv.health.ui.components.AnimatedCounterText
 import com.qinglv.health.ui.components.CleanCard
+import com.qinglv.health.ui.components.MealComboCard
+import com.qinglv.health.ui.components.MealComboNameDialog
 import com.qinglv.health.ui.components.bounceClickable
+import com.qinglv.health.ui.components.dietIO
 import com.qinglv.health.ui.theme.QingLvColors
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.util.UUID
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -64,7 +80,8 @@ fun DietScreen(
     onQuickAddFood: (MealType, String, Int, Int, Int, Int) -> Unit,
     onEditMeal: (MealEntry) -> Unit,
     onDeleteMeal: (MealEntry) -> Unit,
-    onAdjustWater: (Int) -> Unit
+    onAdjustWater: (Int) -> Unit,
+    onAddMealCombo: (MealCombo) -> Unit
 ) {
     val expandedGroups = remember {
         mutableStateMapOf(
@@ -73,6 +90,23 @@ fun DietScreen(
             MealType.DINNER to true,
             MealType.SNACK to true
         )
+    }
+
+    val context = LocalContext.current.applicationContext
+    val repository = remember(context) { HealthRepository(context) }
+    val scope = rememberCoroutineScope()
+    var mealCombos by remember { mutableStateOf<List<MealCombo>>(emptyList()) }
+    var comboDialog by remember { mutableStateOf<MealCombo?>(null) }
+    var pendingDelete by remember { mutableStateOf<MealCombo?>(null) }
+    var busyCombos by remember { mutableStateOf(false) }
+    var replayBusy by remember { mutableStateOf(false) }
+    var comboError by remember { mutableStateOf<String?>(null) }
+    val dateLabel = "${uiState.selectedDate.monthValue}月${uiState.selectedDate.dayOfMonth}日"
+
+    LaunchedEffect(repository, uiState.selectedDate, uiState.dayMeals) {
+        dietIO { repository.getMealCombos() }
+            .onSuccess { mealCombos = it }
+            .onFailure { comboError = "常用餐组合读取失败，请重试。" }
     }
 
     val totalProtein = uiState.dayMeals.sumOf { it.proteinG }
@@ -163,7 +197,7 @@ fun DietScreen(
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
-                        text = "搜索 100+ 常见食物热量（米饭、拿铁、鸡胸...）",
+                        text = "搜索食物热量库 · 按克数、毫升录入",
                         fontSize = 13.sp,
                         color = QingLvColors.InkMuted
                     )
@@ -221,7 +255,7 @@ fun DietScreen(
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Text(
-                                text = "还可吃 ${uiState.calorieRemaining} kcal",
+                                text = "目标余量 ${uiState.calorieRemaining} kcal",
                                 fontSize = 12.sp,
                                 color = QingLvColors.LimeAccent,
                                 fontWeight = FontWeight.Medium
@@ -232,7 +266,7 @@ fun DietScreen(
                     if (uiState.totalCaloriesBurned > 0) {
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "已抵扣运动消耗 ${uiState.totalCaloriesBurned} kcal · 净摄入 ${uiState.netCalories} kcal",
+                            text = "运动估算消耗 ${uiState.totalCaloriesBurned} kcal · 净摄入参考 ${uiState.netCalories} kcal",
                             fontSize = 11.sp,
                             color = QingLvColors.HeroSubtext
                         )
@@ -257,7 +291,7 @@ fun DietScreen(
                     ) {
                         MacroPill("蛋白质", "${totalProtein}g")
                         MacroPill("碳水化合物", "${totalCarbs}g")
-                        MacroPill("健康脂肪", "${totalFat}g")
+                        MacroPill("脂肪", "${totalFat}g")
                     }
                 }
             }
@@ -439,6 +473,48 @@ fun DietScreen(
             }
         }
 
+        // Saved meal combinations, replay exact recorded quantities as separate items.
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "常用餐组合",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = QingLvColors.InkPrimary
+                )
+                if (mealCombos.isEmpty()) {
+                    CleanCard(cornerRadius = 18.dp, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text("把常吃的一餐存下来", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = QingLvColors.InkPrimary)
+                            Spacer(Modifier.height(4.dp))
+                            Text("录入一餐后，在分餐明细中点「保存组合」，以后整餐一键复录。", fontSize = 12.sp, color = QingLvColors.InkMuted)
+                        }
+                    }
+                }
+            }
+        }
+        mealCombos.forEach { combo ->
+            item(key = "combo_${combo.id}") {
+                MealComboCard(
+                    combo = combo,
+                    dateLabel = dateLabel,
+                    enabled = !busyCombos && !replayBusy,
+                    onAdd = {
+                        if (!replayBusy && !busyCombos) {
+                            replayBusy = true
+                            onAddMealCombo(combo)
+                            scope.launch {
+                                delay(700L)
+                                replayBusy = false
+                            }
+                        }
+                    },
+                    onRename = { comboDialog = combo },
+                    onDelete = { pendingDelete = combo }
+                )
+            }
+        }
+
         // Grouped Meals by MealType (早餐 / 午餐 / 晚餐 / 加餐)
         item {
             Text(
@@ -486,10 +562,10 @@ fun DietScreen(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = if (subtotal > 0) "$subtotal kcal" else "未记录",
+                                    text = if (itemsForGroup.isNotEmpty()) "$subtotal kcal" else "未记录",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = if (subtotal > 0) QingLvColors.PeachInk else QingLvColors.InkMuted
+                                    color = if (itemsForGroup.isNotEmpty()) QingLvColors.PeachInk else QingLvColors.InkMuted
                                 )
                                 if (itemsForGroup.isNotEmpty()) {
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -516,6 +592,22 @@ fun DietScreen(
                                     color = QingLvColors.PeachInk
                                 )
                             }
+                        }
+
+                        if (itemsForGroup.isNotEmpty()) {
+                            TextButton(
+                                enabled = !busyCombos,
+                                onClick = {
+                                    val draft = MealCombo(
+                                        id = UUID.randomUUID().toString(),
+                                        name = "常吃${type.label}",
+                                        mealType = type,
+                                        items = itemsForGroup.map { ComboFood.fromMeal(it) }
+                                    )
+                                    if (draft.isValid) comboDialog = draft
+                                    else comboError = "这餐含过多项目或无效数值，暂时无法保存组合。"
+                                }
+                            ) { Text("保存组合", color = QingLvColors.VioletPrimary, fontSize = 12.sp) }
                         }
 
                         AnimatedVisibility(visible = isExpanded && itemsForGroup.isNotEmpty()) {
@@ -575,6 +667,57 @@ fun DietScreen(
                 }
             }
         }
+    }
+    comboDialog?.let { draft ->
+        MealComboNameDialog(
+            combo = draft,
+            saving = busyCombos,
+            onDismiss = { if (!busyCombos) comboDialog = null },
+            onSave = { saved ->
+                if (!busyCombos) {
+                    busyCombos = true
+                    scope.launch {
+                        val result = dietIO {
+                            check(repository.saveMealCombo(saved))
+                            repository.getMealCombos()
+                        }
+                        busyCombos = false
+                        result.onSuccess { mealCombos = it; comboDialog = null }
+                            .onFailure { comboError = "组合保存失败，请重试。" }
+                    }
+                }
+            }
+        )
+    }
+    pendingDelete?.let { combo ->
+        AlertDialog(
+            onDismissRequest = { if (!busyCombos) pendingDelete = null },
+            title = { Text("删除「${combo.name}」？") },
+            text = { Text("仅删除常用餐组合，已记录的饮食不受影响。") },
+            confirmButton = {
+                TextButton(enabled = !busyCombos, onClick = {
+                    busyCombos = true
+                    scope.launch {
+                        val result = dietIO {
+                            check(repository.deleteMealCombo(combo.id))
+                            repository.getMealCombos()
+                        }
+                        busyCombos = false
+                        pendingDelete = null
+                        result.onSuccess { mealCombos = it }
+                            .onFailure { comboError = "删除组合失败，请重试。" }
+                    }
+                }) { Text("删除", color = QingLvColors.PeachInk) }
+            },
+            dismissButton = { TextButton(enabled = !busyCombos, onClick = { pendingDelete = null }) { Text("取消") } }
+        )
+    }
+    comboError?.let { error ->
+        AlertDialog(
+            onDismissRequest = { comboError = null },
+            text = { Text(error) },
+            confirmButton = { TextButton(onClick = { comboError = null }) { Text("知道了") } }
+        )
     }
 }
 

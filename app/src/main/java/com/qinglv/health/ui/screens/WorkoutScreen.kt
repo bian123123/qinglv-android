@@ -34,9 +34,14 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +62,7 @@ import com.qinglv.health.data.HealthPresets
 import com.qinglv.health.data.PresetWorkout
 import com.qinglv.health.data.WorkoutCategory
 import com.qinglv.health.data.WorkoutEntry
+import com.qinglv.health.data.WorkoutPlan
 import com.qinglv.health.ui.GuidedPhase
 import com.qinglv.health.ui.HealthUiState
 import com.qinglv.health.ui.components.CleanCard
@@ -81,10 +87,22 @@ fun WorkoutScreen(
     onResetTimer: () -> Unit,
     onQuickLogWorkout: (String, WorkoutCategory, Int, Int, String) -> Unit,
     onEditWorkout: (WorkoutEntry) -> Unit,
-    onDeleteWorkout: (WorkoutEntry) -> Unit
+    onDeleteWorkout: (WorkoutEntry) -> Unit,
+    onSaveWorkoutPlan: (String) -> Unit,
+    onLoadWorkoutPlan: (WorkoutPlan) -> Unit,
+    onDeleteWorkoutPlan: (String) -> Unit
 ) {
     // 0 = 跟练计划 (Guided Interval), 1 = 自由计时 (Free Stopwatch)
-    var modeIndex by remember { mutableIntStateOf(if (uiState.timerIsRunning) 1 else 0) }
+    var modeIndex by remember { mutableIntStateOf(if (uiState.timerHasSession) 1 else 0) }
+    var showPlanDialog by remember { mutableStateOf(false) }
+    var planName by remember { mutableStateOf("") }
+    var deletingPlan by remember { mutableStateOf<WorkoutPlan?>(null) }
+    var confirmReset by remember { mutableStateOf(false) }
+    var historyLimit by remember { mutableIntStateOf(20) }
+    LaunchedEffect(uiState.timerHasSession, uiState.guidedSession.isActive) {
+        if (uiState.timerHasSession) modeIndex = 1
+        else if (uiState.guidedSession.isActive) modeIndex = 0
+    }
     val session = uiState.guidedSession
     val activePreset = uiState.activeTimerPreset
 
@@ -113,6 +131,12 @@ fun WorkoutScreen(
                         fontSize = 26.sp,
                         fontWeight = FontWeight.Bold,
                         color = QingLvColors.InkPrimary
+                    )
+                    Text(
+                        text = if (uiState.isTodaySelected) "今日记录 · 计时自动记录实际训练日期"
+                            else "${uiState.selectedDate.monthValue}月${uiState.selectedDate.dayOfMonth}日记录 · 计时仍按实际训练日期",
+                        fontSize = 12.sp,
+                        color = QingLvColors.InkMuted
                     )
                 }
 
@@ -148,13 +172,13 @@ fun WorkoutScreen(
                 SoftChip(
                     label = "跟练计划 · 含休息",
                     selected = modeIndex == 0,
-                    onClick = { modeIndex = 0 },
+                    onClick = { if (!uiState.timerHasSession) modeIndex = 0 },
                     modifier = Modifier.weight(1f)
                 )
                 SoftChip(
                     label = "自由计时",
                     selected = modeIndex == 1,
-                    onClick = { modeIndex = 1 },
+                    onClick = { if (!session.isActive) modeIndex = 1 },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -386,7 +410,7 @@ fun WorkoutScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "每个动作切换自动响铃震动，完成后自动记入今日运动",
+                                text = "动作切换时响铃震动，完成后记入开始运动的日期；锁屏通知可暂停或结束",
                                 fontSize = 12.sp,
                                 color = QingLvColors.HeroSubtext
                             )
@@ -455,24 +479,53 @@ fun WorkoutScreen(
                 }
             }
 
-            item {
-                Text(
-                    text = "勾选今日动作（点击调整时长）",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = QingLvColors.InkPrimary,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-            }
-
-            items(uiState.guidedExercises, key = { it.id }) { ex ->
-                GuidedExerciseCard(
-                    exercise = ex,
-                    onToggleSelect = { onToggleGuidedExercise(ex.id) },
-                    onStepWork = { delta ->
-                        onAdjustGuidedDuration(ex.id, ex.workSeconds + delta, ex.restSeconds)
+            if (!session.isActive) {
+                item {
+                    CleanCard(cornerRadius = 22.dp, modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("我的训练计划", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = QingLvColors.InkPrimary)
+                                TextButton(enabled = uiState.selectedGuidedCount > 0 && !uiState.timerHasSession,
+                                    onClick = { showPlanDialog = true }) { Text("保存当前", color = QingLvColors.VioletPrimary) }
+                            }
+                            Text("勾选动作并设定训练与休息时间，然后保存。下次可一键复用。", fontSize = 12.sp, color = QingLvColors.InkMuted)
+                            if (uiState.workoutPlans.isEmpty()) Text("还没有已保存计划", fontSize = 13.sp, color = QingLvColors.InkSecondary)
+                            uiState.workoutPlans.forEach { plan ->
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp)).background(QingLvColors.InputSurface).padding(10.dp)) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(plan.name, color = QingLvColors.InkPrimary, fontWeight = FontWeight.SemiBold)
+                                        Text("${plan.exercises.size} 个动作", color = QingLvColors.InkMuted, fontSize = 12.sp)
+                                    }
+                                    TextButton(onClick = {
+                                        onLoadWorkoutPlan(plan)
+                                        planName = plan.name
+                                    }, enabled = !uiState.timerHasSession) { Text("使用", color = QingLvColors.VioletPrimary) }
+                                    TextButton(onClick = { deletingPlan = plan }) { Text("删除", color = QingLvColors.InkMuted) }
+                                }
+                            }
+                        }
                     }
-                )
+                }
+                item {
+                    Text(
+                        text = "自选动作 · 训练与休息时长",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = QingLvColors.InkPrimary,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+
+                items(uiState.guidedExercises, key = { it.id }) { ex ->
+                    GuidedExerciseCard(
+                        exercise = ex,
+                        onToggleSelect = { onToggleGuidedExercise(ex.id) },
+                        onStepWork = { delta -> onAdjustGuidedDuration(ex.id, ex.workSeconds + delta, ex.restSeconds) },
+                        onStepRest = { delta -> onAdjustGuidedDuration(ex.id, ex.workSeconds, ex.restSeconds + delta) }
+                    )
+                }
             }
         } else {
             // === FREE STOPWATCH MODE ===
@@ -571,14 +624,14 @@ fun WorkoutScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = if (uiState.timerIsRunning) "暂停" else if (uiState.timerElapsedSeconds > 0) "继续" else "开始计时",
+                                        text = if (uiState.timerIsRunning) "暂停" else if (uiState.timerHasSession) "继续" else "开始计时",
                                         fontWeight = FontWeight.SemiBold,
                                         color = QingLvColors.InkOnLime
                                     )
                                 }
                             }
 
-                            if (uiState.timerElapsedSeconds > 0) {
+                            if (uiState.timerHasSession) {
                                 Surface(
                                     shape = RoundedCornerShape(24.dp),
                                     color = Color.White.copy(alpha = 0.12f),
@@ -608,7 +661,7 @@ fun WorkoutScreen(
                                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
                                     modifier = Modifier
                                         .size(48.dp)
-                                        .bounceClickable(pressedScale = 0.90f, onClick = onResetTimer)
+                                        .bounceClickable(pressedScale = 0.90f, onClick = { confirmReset = true })
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
@@ -639,7 +692,7 @@ fun WorkoutScreen(
                 PresetWorkoutCard(
                     preset = preset,
                     isSelected = preset == activePreset,
-                    onSelectForTimer = { onSelectTimerPreset(preset) },
+                    onSelectForTimer = { if (!uiState.timerHasSession) onSelectTimerPreset(preset) },
                     onQuickLog = {
                         onQuickLogWorkout(
                             preset.title,
@@ -670,12 +723,76 @@ fun WorkoutScreen(
                     iconBg = QingLvColors.MintSoft,
                     iconTint = QingLvColors.MintInk,
                     title = workout.title,
-                    subtitle = "${workout.category.label} · ${workout.durationMinutes} 分钟 · 消耗 ${workout.caloriesBurned} kcal",
+                    subtitle = "${workout.category.label} · ${workout.durationMinutes} 分钟 · 估算 ${workout.caloriesBurned} kcal" +
+                        workout.note.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty(),
                     onClick = { onEditWorkout(workout) },
                     onDelete = { onDeleteWorkout(workout) }
                 )
             }
         }
+
+        val history = uiState.allWorkouts.filterNot { item -> uiState.dayWorkouts.any { it.id == item.id } }
+            .sortedWith(compareByDescending<WorkoutEntry> { it.date }.thenByDescending { it.createdAt })
+        item {
+            Text("运动历史", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = QingLvColors.InkPrimary)
+            Text("按日期查看已完成的训练记录", fontSize = 12.sp, color = QingLvColors.InkMuted)
+        }
+        if (history.isEmpty()) item {
+            CleanCard(cornerRadius = 18.dp, modifier = Modifier.fillMaxWidth()) {
+                Text("暂无其他日期的运动记录", modifier = Modifier.padding(18.dp), fontSize = 13.sp, color = QingLvColors.InkMuted)
+            }
+        }
+        items(history.take(historyLimit), key = { "history_${it.id}" }) { workout ->
+            RecordItemCard(
+                icon = Icons.AutoMirrored.Rounded.DirectionsRun,
+                iconBg = QingLvColors.MintSoft, iconTint = QingLvColors.MintInk,
+                title = workout.title,
+                subtitle = "${workout.date} · ${workout.durationMinutes} 分钟 · ${workout.caloriesBurned} kcal" +
+                    workout.note.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty(),
+                onClick = { onEditWorkout(workout) }, onDelete = { onDeleteWorkout(workout) }
+            )
+        }
+        if (history.size > historyLimit) item {
+            TextButton(onClick = { historyLimit += 20 }, modifier = Modifier.fillMaxWidth()) { Text("查看更多") }
+        }
+    }
+    if (showPlanDialog) {
+        AlertDialog(
+            onDismissRequest = { showPlanDialog = false },
+            title = { Text("保存训练计划") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = planName, onValueChange = { planName = it.take(80) },
+                        singleLine = true, label = { Text("计划名称") })
+                    Text("若使用已有名称，将更新该计划的动作与时长。", fontSize = 12.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = planName.isNotBlank(), onClick = {
+                    onSaveWorkoutPlan(planName)
+                    showPlanDialog = false
+                }) { Text("保存") }
+            },
+            dismissButton = { TextButton(onClick = { showPlanDialog = false }) { Text("取消") } }
+        )
+    }
+    deletingPlan?.let { plan ->
+        AlertDialog(
+            onDismissRequest = { deletingPlan = null },
+            title = { Text("删除训练计划？") },
+            text = { Text("仅删除「${plan.name}」的计划模板，已有运动记录不会改变。") },
+            confirmButton = { TextButton(onClick = { onDeleteWorkoutPlan(plan.id); deletingPlan = null }) { Text("删除") } },
+            dismissButton = { TextButton(onClick = { deletingPlan = null }) { Text("取消") } }
+        )
+    }
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text("放弃本次计时？") },
+            text = { Text("本次尚未保存的运动时长将被清除。") },
+            confirmButton = { TextButton(onClick = { onResetTimer(); confirmReset = false }) { Text("清除") } },
+            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("继续运动") } }
+        )
     }
 }
 
@@ -683,7 +800,8 @@ fun WorkoutScreen(
 private fun GuidedExerciseCard(
     exercise: GuidedExercise,
     onToggleSelect: () -> Unit,
-    onStepWork: (Int) -> Unit
+    onStepWork: (Int) -> Unit,
+    onStepRest: (Int) -> Unit
 ) {
     val badgeBg by animateColorAsState(
         targetValue = if (exercise.selected) QingLvColors.VioletPrimary else QingLvColors.InputSurface,
@@ -737,50 +855,26 @@ private fun GuidedExerciseCard(
                     color = QingLvColors.InkMuted
                 )
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(QingLvColors.InputSurface)
-                        .bounceClickable(pressedScale = 0.85f) { onStepWork(-10) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Remove,
-                        contentDescription = "减10秒",
-                        tint = QingLvColors.InkSecondary,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-                Text(
-                    text = "${exercise.workSeconds}s",
-                    style = TextStyle(
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = QingLvColors.VioletPrimary,
-                        fontFeatureSettings = "tnum"
-                    )
-                )
-                Box(
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(QingLvColors.InputSurface)
-                        .bounceClickable(pressedScale = 0.85f) { onStepWork(10) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = "加10秒",
-                        tint = QingLvColors.InkSecondary,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DurationAdjuster(label = "训练", seconds = exercise.workSeconds, onStep = onStepWork, step = 10)
+                DurationAdjuster(label = "休息", seconds = exercise.restSeconds, onStep = onStepRest, step = 5)
             }
+        }
+    }
+}
+
+@Composable
+private fun DurationAdjuster(label: String, seconds: Int, step: Int, onStep: (Int) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, fontSize = 11.sp, color = QingLvColors.InkMuted)
+        Box(Modifier.size(28.dp).clip(CircleShape).background(QingLvColors.InputSurface)
+            .bounceClickable { onStep(-step) }, contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Remove, contentDescription = "${label}减${step}秒", tint = QingLvColors.InkSecondary, modifier = Modifier.size(15.dp))
+        }
+        Text("${seconds}s", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = QingLvColors.VioletPrimary)
+        Box(Modifier.size(28.dp).clip(CircleShape).background(QingLvColors.InputSurface)
+            .bounceClickable { onStep(step) }, contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Add, contentDescription = "${label}加${step}秒", tint = QingLvColors.InkSecondary, modifier = Modifier.size(15.dp))
         }
     }
 }
