@@ -766,6 +766,7 @@ private fun QingLvMainContent(
 
                                 BottomTab.DIET -> DietScreen(
                                     uiState = uiState,
+                                    onSelectDate = viewModel::selectDate,
                                     onOpenFoodSearch = { mealType ->
                                         activeSheet = ActiveSheet.FoodSearch(mealType)
                                     },
@@ -1100,33 +1101,33 @@ private fun FloatingCapsuleTabBar(
             .fillMaxWidth()
             .height(58.dp)
             .shadow(
-                elevation = if (isDark) 16.dp else 12.dp,
+                elevation = if (isDark) 8.dp else 6.dp,
                 shape = capsuleShape,
-                ambientColor = if (isDark) Color.Black.copy(alpha = 0.55f) else Color(0xFF2D2742).copy(alpha = 0.22f),
-                spotColor = if (isDark) Color.Black.copy(alpha = 0.65f) else Color(0xFF2D2742).copy(alpha = 0.20f)
+                ambientColor = if (isDark) Color.Black.copy(alpha = 0.28f) else Color(0xFF2D2742).copy(alpha = 0.06f),
+                spotColor = if (isDark) Color.Black.copy(alpha = 0.34f) else Color(0xFF2D2742).copy(alpha = 0.08f)
             )
             .clip(capsuleShape)
             .hazeChild(
                 state = hazeState,
                 style = HazeStyle(
-                    backgroundColor = if (isDark) Color(0xFF171324) else Color(0xFFF1EEF9),
+                    backgroundColor = if (isDark) Color(0xFF1A1626) else Color.White,
                     tint = HazeTint(
                         color = if (isDark) {
-                            Color(0xFF1E1930).copy(alpha = 0.62f)
+                            Color(0xFF1F1A2D).copy(alpha = 0.68f)
                         } else {
-                            Color(0xFFF4F1FA).copy(alpha = 0.72f)
+                            Color.White.copy(alpha = 0.78f)
                         }
                     ),
-                    blurRadius = 28.dp,
-                    noiseFactor = 0.04f
+                    blurRadius = 24.dp,
+                    noiseFactor = 0.02f
                 )
             )
             .border(
-                width = 1.dp,
+                width = 0.8.dp,
                 brush = Brush.verticalGradient(
                     listOf(
-                        if (isDark) Color.White.copy(alpha = 0.28f) else Color(0xFF4A3F6D).copy(alpha = 0.14f),
-                        if (isDark) Color.White.copy(alpha = 0.10f) else Color(0xFF2D2742).copy(alpha = 0.20f)
+                        if (isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.85f),
+                        if (isDark) Color.White.copy(alpha = 0.06f) else Color(0xFF2D2742).copy(alpha = 0.07f)
                     )
                 ),
                 shape = capsuleShape

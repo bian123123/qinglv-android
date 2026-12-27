@@ -1,5 +1,13 @@
 package com.qinglv.health.ui.components
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -14,11 +22,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -34,6 +45,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
@@ -42,6 +55,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qinglv.health.data.AiMealEstimate
@@ -49,7 +63,11 @@ import com.qinglv.health.data.DeepSeekClient
 import com.qinglv.health.data.DeepSeekSettings
 import com.qinglv.health.data.MealType
 import com.qinglv.health.ui.theme.QingLvColors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import kotlin.math.max
 
 /**
  * Dialog for configuring the user's local-only DeepSeek API Key.
@@ -220,10 +238,38 @@ fun AiMealEstimateSheet(
     var mealType by remember(initialMealType) { mutableStateOf(initialMealType) }
     var description by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
+    var encodingImage by remember { mutableStateOf(false) }
+    var selectedImageBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var selectedImageBase64 by remember { mutableStateOf<String?>(null) }
     var estimate by remember { mutableStateOf<AiMealEstimate?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val configured = remember { DeepSeekSettings.isConfigured(context) }
+
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            encodingImage = true
+            errorMessage = null
+            scope.launch {
+                val encoded = withContext(Dispatchers.IO) {
+                    runCatching { encodeImageUriToJpegBase64(context, uri) }.getOrNull()
+                }
+                encodingImage = false
+                if (encoded != null) {
+                    selectedImageBitmap = encoded.first
+                    selectedImageBase64 = encoded.second
+                    estimate = null
+                } else {
+                    errorMessage = "读取图片失败，请换一张图片重试"
+                }
+            }
+        }
+    }
+
+    val canEstimate = !loading && !encodingImage &&
+        (description.isNotBlank() || !selectedImageBase64.isNullOrBlank())
 
     fun runEstimate() {
         val currentKey = DeepSeekSettings.getApiKey(context)
@@ -231,7 +277,7 @@ fun AiMealEstimateSheet(
             errorMessage = "尚未配置 DeepSeek API Key"
             return
         }
-        if (description.isBlank() || loading) return
+        if (!canEstimate) return
         focusManager.clearFocus()
         loading = true
         errorMessage = null
@@ -240,7 +286,8 @@ fun AiMealEstimateSheet(
             val result = DeepSeekClient.estimateMeal(
                 apiKey = currentKey,
                 mealDescription = description,
-                model = DeepSeekSettings.getModel(context)
+                model = DeepSeekSettings.getModel(context),
+                imageBase64Jpeg = selectedImageBase64
             )
             loading = false
             result.onSuccess { estimate = it }
@@ -251,47 +298,37 @@ fun AiMealEstimateSheet(
     QingLvBottomSheet(onDismissRequest = { if (!loading) onDismiss() }) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(QingLvColors.VioletSoft),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = QingLvColors.VioletPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(10.dp))
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(QingLvColors.VioletSoft),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = QingLvColors.VioletPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column {
                 Text(
                     text = "DeepSeek 估算热量",
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     color = QingLvColors.InkPrimary
                 )
+                Text(
+                    text = "输入文字或上传食物照片，AI 自动估算（仅供参考）",
+                    fontSize = 12.sp,
+                    color = QingLvColors.InkMuted
+                )
             }
-            SoftTextAction(
-                text = if (configured) "管理 Key" else "去配置 Key",
-                containerColor = QingLvColors.InputSurface,
-                contentColor = QingLvColors.VioletPrimary,
-                fontSize = 12.sp,
-                onClick = onOpenSettings
-            )
         }
-
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "用日常口语描述吃了什么，AI 自动估算热量与营养素（仅供参考）",
-            fontSize = 12.sp,
-            color = QingLvColors.InkMuted
-        )
 
         if (!configured) {
             Spacer(modifier = Modifier.height(14.dp))
@@ -316,14 +353,14 @@ fun AiMealEstimateSheet(
                             color = QingLvColors.InkPrimary
                         )
                         Text(
-                            text = "Key 仅存本机，随时可修改或删除",
+                            text = "前往设置配置后即可使用（仅存本机）",
                             fontSize = 12.sp,
                             color = QingLvColors.InkSecondary
                         )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
                     SoftTextAction(
-                        text = "立即配置",
+                        text = "去配置",
                         containerColor = QingLvColors.VioletPrimary,
                         contentColor = QingLvColors.OnVioletPrimary,
                         fontSize = 12.sp,
@@ -344,49 +381,170 @@ fun AiMealEstimateSheet(
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Photo upload / thumbnail preview area
+        val previewBitmap = selectedImageBitmap
+        if (previewBitmap != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(QingLvColors.InputSurface)
+                    .border(1.dp, QingLvColors.CardHairline, RoundedCornerShape(16.dp))
+                    .padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box {
+                    Image(
+                        bitmap = previewBitmap.asImageBitmap(),
+                        contentDescription = "已选食物图片",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(3.dp)
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(QingLvColors.InkPrimary.copy(alpha = 0.72f))
+                            .bounceClickable(enabled = !loading, pressedScale = 0.88f) {
+                                selectedImageBitmap = null
+                                selectedImageBase64 = null
+                                estimate = null
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "移除图片",
+                            tint = QingLvColors.CardSurface,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "已附加食物照片",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = QingLvColors.InkPrimary
+                    )
+                    Text(
+                        text = "可补充份量文字让估算更准确",
+                        fontSize = 11.sp,
+                        color = QingLvColors.InkMuted
+                    )
+                }
+                SoftTextAction(
+                    text = "更换",
+                    enabled = !loading && !encodingImage,
+                    containerColor = QingLvColors.VioletSoft,
+                    contentColor = QingLvColors.VioletPrimary,
+                    fontSize = 12.sp,
+                    horizontalPadding = 12.dp,
+                    verticalPadding = 6.dp,
+                    onClick = { imagePickerLauncher.launch("image/*") }
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(QingLvColors.VioletSoft.copy(alpha = 0.55f))
+                    .border(
+                        1.dp,
+                        QingLvColors.VioletPrimary.copy(alpha = 0.24f),
+                        RoundedCornerShape(14.dp)
+                    )
+                    .bounceClickable(enabled = !loading && !encodingImage, pressedScale = 0.98f) {
+                        imagePickerLauncher.launch("image/*")
+                    }
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                if (encodingImage) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(15.dp),
+                        strokeWidth = 2.dp,
+                        color = QingLvColors.VioletPrimary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "正在处理图片…",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = QingLvColors.VioletPrimary
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.AddPhotoAlternate,
+                        contentDescription = null,
+                        tint = QingLvColors.VioletPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(7.dp))
+                    Text(
+                        text = "上传食物图片识别热量",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = QingLvColors.VioletPrimary
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
         SoftInputField(
             value = description,
             onValueChange = { description = it.take(120) },
-            label = "描述这一餐吃了什么",
-            placeholder = "例如：一碗番茄鸡蛋面加一个卤蛋",
+            label = if (previewBitmap != null) "补充说明（可选）" else "描述这一餐吃了什么",
+            placeholder = if (previewBitmap != null) "例如：少油、半碗米饭" else "例如：一碗番茄鸡蛋面加一个卤蛋",
             enabled = !loading,
             showClearButton = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { runEstimate() })
         )
 
-        Spacer(modifier = Modifier.height(10.dp))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            listOf(
-                "一杯冰美式+全麦三明治",
-                "一碗牛肉面加卤蛋",
-                "半份麻辣烫不喝汤",
-                "鸡胸肉沙拉配糙米饭"
-            ).forEach { sample ->
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(QingLvColors.InputSurface)
-                        .border(1.dp, QingLvColors.CardHairline, RoundedCornerShape(10.dp))
-                        .bounceClickable(enabled = !loading, pressedScale = 0.94f) {
-                            description = sample
-                        }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = sample,
-                        fontSize = 11.sp,
-                        color = QingLvColors.InkSecondary
-                    )
+        if (previewBitmap == null) {
+            Spacer(modifier = Modifier.height(10.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(
+                    "一杯冰美式+全麦三明治",
+                    "一碗牛肉面加卤蛋",
+                    "半份麻辣烫不喝汤",
+                    "鸡胸肉沙拉配糙米饭"
+                ).forEach { sample ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(QingLvColors.InputSurface)
+                            .border(1.dp, QingLvColors.CardHairline, RoundedCornerShape(10.dp))
+                            .bounceClickable(enabled = !loading, pressedScale = 0.94f) {
+                                description = sample
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = sample,
+                            fontSize = 11.sp,
+                            color = QingLvColors.InkSecondary
+                        )
+                    }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         if (loading) {
             Row(
@@ -405,7 +563,7 @@ fun AiMealEstimateSheet(
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = "DeepSeek 正在估算热量与营养素…",
+                    text = if (previewBitmap != null) "正在识别图片并估算热量…" else "DeepSeek 正在估算热量与营养素…",
                     fontSize = 13.sp,
                     color = QingLvColors.InkSecondary
                 )
@@ -481,30 +639,67 @@ fun AiMealEstimateSheet(
                 }
             }
             Spacer(modifier = Modifier.height(14.dp))
-            PrimaryLimeButton(
-                text = "添加到${mealType.label} (+${result.calories} kcal)",
-                onClick = {
-                    onAddMeal(
-                        mealType,
-                        result.name,
-                        result.calories,
-                        result.proteinG,
-                        result.carbsG,
-                        result.fatG
+            // Unified single-row action bar: equal height, corner radius, and font weight
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(QingLvColors.InputSurface)
+                        .border(1.dp, QingLvColors.CardHairline, RoundedCornerShape(16.dp))
+                        .bounceClickable(enabled = !loading, pressedScale = 0.96f) {
+                            runEstimate()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "重新估算",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = QingLvColors.InkPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    onDismiss()
                 }
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            SoftSecondaryButton(
-                text = "重新估算",
-                onClick = { runEstimate() },
-                modifier = Modifier.fillMaxWidth()
-            )
+
+                Box(
+                    modifier = Modifier
+                        .weight(1.35f)
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(QingLvColors.LimeAccent)
+                        .bounceClickable(pressedScale = 0.96f) {
+                            onAddMeal(
+                                mealType,
+                                result.name,
+                                result.calories,
+                                result.proteinG,
+                                result.carbsG,
+                                result.fatG
+                            )
+                            onDismiss()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "添加到${mealType.label}",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = QingLvColors.InkOnLime,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         } ?: run {
             PrimaryLimeButton(
                 text = if (loading) "估算中…" else "开始估算热量",
-                enabled = !loading && description.isNotBlank(),
+                enabled = canEstimate,
                 onClick = {
                     if (!DeepSeekSettings.isConfigured(context)) {
                         onOpenSettings()
@@ -541,4 +736,48 @@ private fun MacroEstimatePill(label: String, value: String, modifier: Modifier =
             color = QingLvColors.InkMuted
         )
     }
+}
+
+/**
+ * Safely decodes and compresses a picked image URI to a <=800px JPEG Base64 string
+ * for fast, low-token DeepSeek Vision API requests.
+ */
+private fun encodeImageUriToJpegBase64(context: Context, uri: Uri): Pair<Bitmap, String> {
+    val resolver = context.contentResolver
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    resolver.openInputStream(uri)?.use { stream ->
+        BitmapFactory.decodeStream(stream, null, bounds)
+    } ?: error("无法打开图片")
+
+    val maxSide = 800
+    val longest = max(bounds.outWidth, bounds.outHeight).coerceAtLeast(1)
+    var sample = 1
+    while (longest / (sample * 2) >= maxSide) {
+        sample *= 2
+    }
+
+    val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+    val rawBitmap = resolver.openInputStream(uri)?.use { stream ->
+        BitmapFactory.decodeStream(stream, null, decodeOpts)
+    } ?: error("图片解码失败")
+
+    val scale = if (max(rawBitmap.width, rawBitmap.height) > maxSide) {
+        maxSide.toFloat() / max(rawBitmap.width, rawBitmap.height).toFloat()
+    } else {
+        1f
+    }
+    val resized = if (scale < 1f) {
+        val targetW = (rawBitmap.width * scale).toInt().coerceAtLeast(1)
+        val targetH = (rawBitmap.height * scale).toInt().coerceAtLeast(1)
+        Bitmap.createScaledBitmap(rawBitmap, targetW, targetH, true).also {
+            if (it !== rawBitmap) rawBitmap.recycle()
+        }
+    } else {
+        rawBitmap
+    }
+
+    val out = ByteArrayOutputStream()
+    resized.compress(Bitmap.CompressFormat.JPEG, 78, out)
+    val base64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    return resized to base64
 }

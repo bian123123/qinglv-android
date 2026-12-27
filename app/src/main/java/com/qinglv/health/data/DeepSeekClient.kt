@@ -22,6 +22,7 @@ object DeepSeekSettings {
     private const val KEY_API_KEY = "api_key"
     private const val KEY_MODEL = "model"
     const val DEFAULT_MODEL = "deepseek-chat"
+    const val VISION_MODEL = "deepseek-flash"
     const val API_ENDPOINT = "https://api.deepseek.com/chat/completions"
 
     fun getApiKey(context: Context): String {
@@ -87,29 +88,76 @@ JSON 字段如下：
     suspend fun estimateMeal(
         apiKey: String,
         mealDescription: String,
-        model: String = DeepSeekSettings.DEFAULT_MODEL
+        model: String = DeepSeekSettings.DEFAULT_MODEL,
+        imageBase64Jpeg: String? = null
     ): Result<AiMealEstimate> = withContext(Dispatchers.IO) {
         val key = apiKey.trim()
         val desc = mealDescription.trim()
+        val hasImage = !imageBase64Jpeg.isNullOrBlank()
         if (key.isEmpty()) return@withContext Result.failure(IllegalStateException("请先在设置中配置 DeepSeek API Key"))
-        if (desc.isEmpty()) return@withContext Result.failure(IllegalArgumentException("请输入食物描述"))
+        if (desc.isEmpty() && !hasImage) {
+            return@withContext Result.failure(IllegalArgumentException("请输入食物描述或上传食物图片"))
+        }
+
+        val effectiveModel = if (hasImage) {
+            DeepSeekSettings.VISION_MODEL
+        } else {
+            model.ifBlank { DeepSeekSettings.DEFAULT_MODEL }
+        }
+
+        val userText = when {
+            hasImage && desc.isNotEmpty() -> "请结合图片和以下补充说明估算这顿餐食的热量与营养素：$desc"
+            hasImage -> "请识别图片中的食物并按常见份量估算热量与三大营养素。"
+            else -> desc
+        }
+
+        val userMessage = if (hasImage) {
+            JSONObject().apply {
+                put("role", "user")
+                put(
+                    "content",
+                    JSONArray().apply {
+                        put(
+                            JSONObject()
+                                .put("type", "image_url")
+                                .put(
+                                    "image_url",
+                                    JSONObject()
+                                        .put("url", "data:image/jpeg;base64,$imageBase64Jpeg")
+                                        .put("detail", "auto")
+                                )
+                        )
+                        put(
+                            JSONObject()
+                                .put("type", "text")
+                                .put("text", userText)
+                        )
+                    }
+                )
+            }
+        } else {
+            JSONObject().put("role", "user").put("content", userText)
+        }
 
         runCatching {
             val payload = JSONObject().apply {
-                put("model", model.ifBlank { DeepSeekSettings.DEFAULT_MODEL })
+                put("model", effectiveModel)
                 put("temperature", 0.2)
-                put("max_tokens", 280)
+                put("max_tokens", 320)
                 put("response_format", JSONObject().put("type", "json_object"))
                 put(
                     "messages",
                     JSONArray().apply {
                         put(JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
-                        put(JSONObject().put("role", "user").put("content", desc))
+                        put(userMessage)
                     }
                 )
             }
             val rawResponse = postJson(DeepSeekSettings.API_ENDPOINT, key, payload.toString())
-            parseMealEstimateResponse(rawResponse, fallbackName = desc.take(18))
+            parseMealEstimateResponse(
+                rawResponse,
+                fallbackName = desc.takeIf { it.isNotBlank() }?.take(18) ?: "图片估算餐食"
+            )
         }.recoverCatching { throwable ->
             throw IllegalStateException(friendlyErrorMessage(throwable), throwable)
         }
@@ -223,6 +271,11 @@ JSON 字段如下：
     private fun friendlyErrorMessage(throwable: Throwable): String {
         return when (throwable) {
             is HttpException -> when (throwable.statusCode) {
+                400 -> if (throwable.responseBody.contains("image", ignoreCase = true)) {
+                    "当前模型暂不支持图片识别，请稍后重试或补充文字描述"
+                } else {
+                    "请求参数有误 (HTTP 400)"
+                }
                 401 -> "API Key 无效或已失效，请检查设置"
                 402 -> "DeepSeek 账户余额不足，请充值后重试"
                 429 -> "请求过于频繁，请稍后再试"

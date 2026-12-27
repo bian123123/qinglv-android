@@ -18,17 +18,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Cookie
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.LocalDrink
+import androidx.compose.material.icons.rounded.LunchDining
+import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -70,12 +77,14 @@ import com.qinglv.health.ui.components.mainTabBottomPadding
 import com.qinglv.health.ui.theme.QingLvColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import java.util.UUID
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DietScreen(
     uiState: HealthUiState,
+    onSelectDate: (LocalDate) -> Unit,
     onOpenFoodSearch: (MealType) -> Unit,
     onOpenAiEstimate: (MealType) -> Unit,
     onAddCustomMeal: (MealType) -> Unit,
@@ -103,6 +112,7 @@ fun DietScreen(
     var busyCombos by remember { mutableStateOf(false) }
     var replayBusy by remember { mutableStateOf(false) }
     var comboError by remember { mutableStateOf<String?>(null) }
+    val today = remember { LocalDate.now() }
     val dateLabel = "${uiState.selectedDate.monthValue}月${uiState.selectedDate.dayOfMonth}日"
 
     LaunchedEffect(repository, uiState.selectedDate, uiState.dayMeals) {
@@ -168,6 +178,88 @@ fun DietScreen(
                             color = QingLvColors.VioletPrimary
                         )
                     }
+                }
+            }
+        }
+
+        // Compact Date Switcher inside DietScreen so users can browse past days directly
+        item {
+            val canGoNext = uiState.selectedDate.isBefore(today)
+            val weekdayLabel = when (uiState.selectedDate.dayOfWeek.value) {
+                1 -> "周一"; 2 -> "周二"; 3 -> "周三"; 4 -> "周四"
+                5 -> "周五"; 6 -> "周六"; else -> "周日"
+            }
+            CleanCard(
+                cornerRadius = 16.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SoftIconButton(
+                        icon = Icons.Rounded.ChevronLeft,
+                        contentDescription = "前一天",
+                        tint = QingLvColors.InkSecondary,
+                        touchSize = 34.dp,
+                        iconSize = 19.dp,
+                        onClick = { onSelectDate(uiState.selectedDate.minusDays(1)) }
+                    )
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "$dateLabel · $weekdayLabel",
+                            style = TextStyle(
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = QingLvColors.InkPrimary,
+                                fontFeatureSettings = "tnum"
+                            )
+                        )
+                        if (uiState.isTodaySelected) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(QingLvColors.VioletSoft)
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "今天",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = QingLvColors.VioletPrimary
+                                )
+                            }
+                        } else {
+                            SoftTextAction(
+                                text = "回今天",
+                                containerColor = QingLvColors.VioletSoft,
+                                contentColor = QingLvColors.VioletPrimary,
+                                fontSize = 10.sp,
+                                horizontalPadding = 8.dp,
+                                verticalPadding = 2.dp,
+                                onClick = { onSelectDate(today) }
+                            )
+                        }
+                    }
+
+                    SoftIconButton(
+                        icon = Icons.Rounded.ChevronRight,
+                        contentDescription = "后一天",
+                        enabled = canGoNext,
+                        tint = if (canGoNext) QingLvColors.InkSecondary else QingLvColors.DividerLight,
+                        touchSize = 34.dp,
+                        iconSize = 19.dp,
+                        onClick = {
+                            if (canGoNext) onSelectDate(uiState.selectedDate.plusDays(1))
+                        }
+                    )
                 }
             }
         }
@@ -558,20 +650,63 @@ fun DietScreen(
 
         // Grouped Meals by MealType (早餐 / 午餐 / 晚餐 / 加餐)
         item {
-            Text(
-                text = "分餐记录明细",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = QingLvColors.InkPrimary,
-                modifier = Modifier.padding(top = 4.dp)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "分餐记录明细",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = QingLvColors.InkPrimary
+                )
+                Text(
+                    text = "${uiState.dayMeals.size} 项记录 · 共 ${uiState.totalCaloriesIn} kcal",
+                    style = TextStyle(
+                        fontSize = 12.sp,
+                        color = QingLvColors.InkMuted,
+                        fontFeatureSettings = "tnum"
+                    )
+                )
+            }
         }
 
         MealType.entries.forEach { type ->
             item(key = "group_${type.name}") {
                 val itemsForGroup = groupedMeals[type].orEmpty()
                 val subtotal = itemsForGroup.sumOf { it.calories }
+                val groupProtein = itemsForGroup.sumOf { it.proteinG }
+                val groupCarbs = itemsForGroup.sumOf { it.carbsG }
+                val groupFat = itemsForGroup.sumOf { it.fatG }
+                val shareFraction = (subtotal.toFloat() / calorieTarget).coerceIn(0f, 1f)
+                val sharePercent = ((subtotal.toFloat() / calorieTarget) * 100f).toInt().coerceAtMost(999)
                 val isExpanded = expandedGroups[type] ?: true
+
+                val (mealIcon, accentColor, softBgColor) = when (type) {
+                    MealType.BREAKFAST -> Triple(
+                        Icons.Rounded.WbSunny,
+                        Color(0xFFD9822B),
+                        if (QingLvColors.isDark) Color(0xFF3A2A1A) else Color(0xFFFFF3E2)
+                    )
+                    MealType.LUNCH -> Triple(
+                        Icons.Rounded.LunchDining,
+                        QingLvColors.PeachInk,
+                        QingLvColors.PeachSoft
+                    )
+                    MealType.DINNER -> Triple(
+                        Icons.Rounded.NightsStay,
+                        QingLvColors.VioletPrimary,
+                        QingLvColors.VioletSoft
+                    )
+                    MealType.SNACK -> Triple(
+                        Icons.Rounded.Cookie,
+                        QingLvColors.MintInk,
+                        QingLvColors.MintSoft
+                    )
+                }
 
                 CleanCard(
                     cornerRadius = 22.dp,
@@ -591,30 +726,74 @@ fun DietScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .bounceClickable(pressedScale = 0.98f) {
-                                        expandedGroups[type] = !isExpanded
+                                        if (itemsForGroup.isNotEmpty()) {
+                                            expandedGroups[type] = !isExpanded
+                                        }
                                     },
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = type.label,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = QingLvColors.InkPrimary
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = if (itemsForGroup.isNotEmpty()) "$subtotal kcal" else "未记录",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = if (itemsForGroup.isNotEmpty()) QingLvColors.PeachInk else QingLvColors.InkMuted
-                                )
-                                if (itemsForGroup.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.width(4.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(softBgColor),
+                                    contentAlignment = Alignment.Center
+                                ) {
                                     Icon(
-                                        imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        imageVector = mealIcon,
                                         contentDescription = null,
-                                        tint = QingLvColors.InkMuted,
-                                        modifier = Modifier.size(18.dp)
+                                        tint = accentColor,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = type.label,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = QingLvColors.InkPrimary
+                                        )
+                                        if (itemsForGroup.isNotEmpty()) {
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(softBgColor)
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = "${sharePercent}%",
+                                                    style = TextStyle(
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = accentColor,
+                                                        fontFeatureSettings = "tnum"
+                                                    )
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(2.dp))
+                                            Icon(
+                                                imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                                contentDescription = null,
+                                                tint = QingLvColors.InkMuted,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = if (itemsForGroup.isNotEmpty()) {
+                                            "$subtotal kcal · ${itemsForGroup.size} 项"
+                                        } else {
+                                            "尚未记录"
+                                        },
+                                        style = TextStyle(
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = if (itemsForGroup.isNotEmpty()) accentColor else QingLvColors.InkMuted,
+                                            fontFeatureSettings = "tnum"
+                                        )
                                     )
                                 }
                             }
@@ -629,8 +808,8 @@ fun DietScreen(
                                         enabled = !busyCombos,
                                         containerColor = QingLvColors.VioletSoft,
                                         contentColor = QingLvColors.VioletPrimary,
-                                        fontSize = 12.sp,
-                                        horizontalPadding = 10.dp,
+                                        fontSize = 11.sp,
+                                        horizontalPadding = 9.dp,
                                         verticalPadding = 6.dp,
                                         onClick = {
                                             val draft = MealCombo(
@@ -646,38 +825,109 @@ fun DietScreen(
                                 }
                                 SoftTextAction(
                                     text = "+ 添加",
-                                    containerColor = QingLvColors.PeachSoft,
-                                    contentColor = QingLvColors.PeachInk,
-                                    fontSize = 12.sp,
-                                    horizontalPadding = 11.dp,
+                                    containerColor = softBgColor,
+                                    contentColor = accentColor,
+                                    fontSize = 11.sp,
+                                    horizontalPadding = 10.dp,
                                     verticalPadding = 6.dp,
                                     onClick = { onOpenFoodSearch(type) }
                                 )
                             }
                         }
 
+                        if (itemsForGroup.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            SoftProgressBar(
+                                progress = shareFraction,
+                                color = accentColor,
+                                trackColor = QingLvColors.InputSurface,
+                                height = 5.dp
+                            )
+                            if (groupProtein > 0 || groupCarbs > 0 || groupFat > 0) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(
+                                        "蛋 ${groupProtein}g",
+                                        "碳 ${groupCarbs}g",
+                                        "脂 ${groupFat}g"
+                                    ).forEach { label ->
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(QingLvColors.InputSurface)
+                                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = TextStyle(
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = QingLvColors.InkSecondary,
+                                                    fontFeatureSettings = "tnum"
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(QingLvColors.InputSurface.copy(alpha = 0.65f))
+                                    .bounceClickable(pressedScale = 0.98f) { onOpenFoodSearch(type) }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = "点击这里或右上角「+ 添加」，记录今日${type.label}",
+                                    fontSize = 12.sp,
+                                    color = QingLvColors.InkMuted
+                                )
+                            }
+                        }
+
                         AnimatedVisibility(visible = isExpanded && itemsForGroup.isNotEmpty()) {
-                            Column(modifier = Modifier.padding(top = 10.dp)) {
+                            Column(
+                                modifier = Modifier
+                                    .padding(top = 10.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(QingLvColors.InputSurface.copy(alpha = 0.55f))
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
                                 itemsForGroup.forEachIndexed { idx, meal ->
                                     if (idx > 0) {
                                         HorizontalDivider(
                                             color = QingLvColors.DividerLight,
-                                            modifier = Modifier.padding(vertical = 8.dp)
+                                            modifier = Modifier.padding(horizontal = 4.dp)
                                         )
                                     }
-                                    val macroText = if (meal.proteinG > 0 || meal.carbsG > 0 || meal.fatG > 0) {
-                                        " · 蛋${meal.proteinG}g 碳${meal.carbsG}g 脂${meal.fatG}g"
+                                    val macroParts = buildList {
+                                        if (meal.proteinG > 0) add("蛋${meal.proteinG}g")
+                                        if (meal.carbsG > 0) add("碳${meal.carbsG}g")
+                                        if (meal.fatG > 0) add("脂${meal.fatG}g")
+                                    }
+                                    val macroText = if (macroParts.isNotEmpty()) {
+                                        macroParts.joinToString(" · ")
                                     } else {
-                                        ""
+                                        "未填写三大营养素"
                                     }
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(12.dp))
                                             .bounceClickable(pressedScale = 0.98f) { onEditMeal(meal) }
-                                            .padding(vertical = 4.dp),
+                                            .padding(horizontal = 4.dp, vertical = 9.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(accentColor.copy(alpha = 0.85f))
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = meal.name,
@@ -686,21 +936,39 @@ fun DietScreen(
                                                 color = QingLvColors.InkPrimary
                                             )
                                             Text(
-                                                text = "${meal.calories} kcal$macroText",
+                                                text = macroText,
                                                 style = TextStyle(
-                                                    fontSize = 12.sp,
+                                                    fontSize = 11.sp,
                                                     color = QingLvColors.InkMuted,
                                                     fontFeatureSettings = "tnum"
                                                 )
                                             )
                                         }
-                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(QingLvColors.CardSurface)
+                                                .border(1.dp, QingLvColors.CardHairline, RoundedCornerShape(10.dp))
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        ) {
+                                            Text(
+                                                text = "${meal.calories} kcal",
+                                                style = TextStyle(
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = QingLvColors.InkPrimary,
+                                                    fontFeatureSettings = "tnum"
+                                                )
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(2.dp))
                                         SoftIconButton(
                                             icon = Icons.Rounded.DeleteOutline,
                                             contentDescription = "删除",
                                             tint = QingLvColors.InkMuted,
-                                            touchSize = 40.dp,
-                                            iconSize = 19.dp,
+                                            touchSize = 36.dp,
+                                            iconSize = 18.dp,
                                             onClick = { onDeleteMeal(meal) }
                                         )
                                     }
