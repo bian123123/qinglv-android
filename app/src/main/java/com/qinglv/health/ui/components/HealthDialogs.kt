@@ -72,6 +72,7 @@ sealed interface ActiveSheet {
     data class WorkoutEditor(val editing: WorkoutEntry? = null) : ActiveSheet
     data class MealEditor(val editing: MealEntry? = null, val initialMealType: MealType = MealType.LUNCH) : ActiveSheet
     data class FoodSearch(val initialMealType: MealType = MealType.LUNCH) : ActiveSheet
+    data class AiMealEstimate(val initialMealType: MealType = MealType.LUNCH) : ActiveSheet
     data object DailyStatusEditor : ActiveSheet
     data object RemindersManager : ActiveSheet
     data object ProfileEditor : ActiveSheet

@@ -2,6 +2,7 @@ package com.qinglv.health.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -75,6 +77,7 @@ import java.util.UUID
 fun DietScreen(
     uiState: HealthUiState,
     onOpenFoodSearch: (MealType) -> Unit,
+    onOpenAiEstimate: (MealType) -> Unit,
     onAddCustomMeal: (MealType) -> Unit,
     onQuickAddFood: (MealType, String, Int, Int, Int, Int) -> Unit,
     onEditMeal: (MealEntry) -> Unit,
@@ -169,32 +172,71 @@ fun DietScreen(
             }
         }
 
-        // Prominent Offline 100+ Food Library Search Bar
+        // Prominent Offline 100+ Food Library Search Bar + DeepSeek AI Estimate
         item {
-            CleanCard(
-                cornerRadius = 18.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .bounceClickable(pressedScale = 0.98f) { onOpenFoodSearch(defaultMealTypeForNow()) }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
+                CleanCard(
+                    cornerRadius = 18.dp,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .weight(1f)
+                        .bounceClickable(pressedScale = 0.98f) { onOpenFoodSearch(defaultMealTypeForNow()) }
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = QingLvColors.VioletPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text(
-                        text = "搜索食物热量库 · 按克数、毫升录入",
-                        fontSize = 13.sp,
-                        color = QingLvColors.InkMuted
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = QingLvColors.VioletPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "搜索食物库 · 按克数录入",
+                            fontSize = 13.sp,
+                            color = QingLvColors.InkMuted,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(QingLvColors.VioletSoft)
+                        .border(
+                            1.dp,
+                            QingLvColors.VioletPrimary.copy(alpha = 0.28f),
+                            RoundedCornerShape(18.dp)
+                        )
+                        .bounceClickable(pressedScale = 0.94f) {
+                            onOpenAiEstimate(defaultMealTypeForNow())
+                        }
+                        .padding(horizontal = 14.dp, vertical = 14.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = QingLvColors.VioletPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "AI 估算",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = QingLvColors.VioletPrimary,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }

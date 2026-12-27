@@ -1,13 +1,22 @@
 package com.qinglv.health.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +25,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,16 +43,19 @@ import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.MonitorWeight
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.SelfImprovement
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import com.qinglv.health.ui.components.HealthConnectSummaryCard
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,6 +65,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,7 +77,6 @@ import com.qinglv.health.data.WeightEntry
 import com.qinglv.health.data.WorkoutEntry
 import com.qinglv.health.ui.HealthUiState
 import com.qinglv.health.ui.components.AnimatedCounterText
-import com.qinglv.health.ui.components.AvatarBadge
 import com.qinglv.health.ui.components.CleanCard
 import com.qinglv.health.ui.components.SoftIconButton
 import com.qinglv.health.ui.components.SoftProgressBar
@@ -71,8 +85,10 @@ import com.qinglv.health.ui.components.mainTabBottomPadding
 import com.qinglv.health.ui.theme.QingLvColors
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.abs
 
 @Composable
 fun TodayScreen(
@@ -105,16 +121,14 @@ fun TodayScreen(
             TodayHeader(
                 selectedDate = uiState.selectedDate,
                 isToday = uiState.isTodaySelected,
-                avatarId = uiState.goals.avatarId,
                 hasActiveReminders = activeRemindersCount > 0,
                 onJumpToToday = onJumpToToday,
-                onRemindersClick = onOpenReminders,
-                onAvatarClick = onOpenProfileTab
+                onRemindersClick = onOpenReminders
             )
         }
 
         item {
-            WeekStrip(
+            TodayCalendarSection(
                 weekDates = uiState.weekDates,
                 selectedDate = uiState.selectedDate,
                 loggedDates = uiState.loggedDates,
@@ -128,7 +142,6 @@ fun TodayScreen(
         item {
             HeroHealthCard(
                 uiState = uiState,
-                onSettingsClick = onOpenGoals,
                 onPrimaryActionClick = onOpenQuickAdd
             )
         }
@@ -143,10 +156,6 @@ fun TodayScreen(
                 totalLoggedDays = uiState.totalLoggedDays,
                 onWaterClick = onAddWaterCup
             )
-        }
-
-        item {
-            HealthConnectSummaryCard(date = uiState.selectedDate, weightUnit = uiState.weightUnit)
         }
 
         // Daily body metrics & wellness status card
@@ -277,11 +286,9 @@ fun TodayScreen(
 private fun TodayHeader(
     selectedDate: LocalDate,
     isToday: Boolean,
-    avatarId: String,
     hasActiveReminders: Boolean,
     onJumpToToday: () -> Unit,
-    onRemindersClick: () -> Unit,
-    onAvatarClick: () -> Unit
+    onRemindersClick: () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -322,48 +329,44 @@ private fun TodayHeader(
             )
         }
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
+        // Soft tinted notification bell button (no avatar, no pure-white card background)
+        val bellBg = if (hasActiveReminders) QingLvColors.VioletSoft else QingLvColors.InputSurface
+        val bellBorder = if (hasActiveReminders) {
+            QingLvColors.VioletPrimary.copy(alpha = 0.22f)
+        } else {
+            QingLvColors.CardHairline
+        }
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(15.dp))
+                .background(bellBg)
+                .border(1.dp, bellBorder, RoundedCornerShape(15.dp))
+                .bounceClickable(pressedScale = 0.90f, onClick = onRemindersClick),
+            contentAlignment = Alignment.Center
         ) {
-            CleanCard(
-                cornerRadius = 16.dp,
-                modifier = Modifier
-                    .size(44.dp)
-                    .bounceClickable(pressedScale = 0.90f, onClick = onRemindersClick)
-            ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                    Icon(
-                        imageVector = Icons.Rounded.NotificationsNone,
-                        contentDescription = "健康提醒",
-                        tint = QingLvColors.InkPrimary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    if (hasActiveReminders) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(10.dp)
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(QingLvColors.VioletPrimary)
-                        )
-                    }
-                }
-            }
-
-            AvatarBadge(
-                avatarId = avatarId,
-                size = 46.dp,
-                borderColor = QingLvColors.CardHairline,
-                modifier = Modifier.bounceClickable(pressedScale = 0.90f, onClick = onAvatarClick)
+            Icon(
+                imageVector = if (hasActiveReminders) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
+                contentDescription = "健康提醒",
+                tint = if (hasActiveReminders) QingLvColors.VioletPrimary else QingLvColors.InkSecondary,
+                modifier = Modifier.size(21.dp)
             )
+            if (hasActiveReminders) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 8.dp, end = 8.dp)
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(QingLvColors.PeachInk)
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun WeekStrip(
+private fun TodayCalendarSection(
     weekDates: List<LocalDate>,
     selectedDate: LocalDate,
     loggedDates: Set<String>,
@@ -372,99 +375,393 @@ private fun WeekStrip(
     onPreviousWeek: () -> Unit,
     onNextWeek: () -> Unit
 ) {
-    val formatter = DateTimeFormatter.ISO_LOCAL_DATE
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
+    val today = LocalDate.now()
+    val currentMonth = YearMonth.from(today)
+    var isMonthView by remember { mutableStateOf(false) }
+    var displayedMonth by remember { mutableStateOf(YearMonth.from(selectedDate)) }
+
+    // Keep displayedMonth synced when selectedDate jumps (e.g. clicking "回今天")
+    LaunchedEffect(selectedDate) {
+        if (!isMonthView) {
+            displayedMonth = YearMonth.from(selectedDate)
+        }
+    }
+
+    val headerLabel = if (isMonthView) {
+        "${displayedMonth.year}年${displayedMonth.monthValue}月"
+    } else {
+        val anchor = weekDates.lastOrNull() ?: selectedDate
+        "${anchor.year}年${anchor.monthValue}月"
+    }
+
+    val canGoNext = if (isMonthView) {
+        displayedMonth.isBefore(currentMonth)
+    } else {
+        canGoNextWeek
+    }
+
+    fun goPrev() {
+        if (isMonthView) {
+            displayedMonth = displayedMonth.minusMonths(1)
+        } else {
+            onPreviousWeek()
+        }
+    }
+
+    fun goNext() {
+        if (isMonthView) {
+            if (displayedMonth.isBefore(currentMonth)) {
+                displayedMonth = displayedMonth.plusMonths(1)
+            }
+        } else if (canGoNextWeek) {
+            onNextWeek()
+        }
+    }
+
+    val swipeModifier = Modifier.pointerInput(isMonthView, displayedMonth, canGoNextWeek) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val startX = down.position.x
+            val startY = down.position.y
+            var lockedHorizontal = false
+            var totalDx = 0f
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) {
+                    if (lockedHorizontal) {
+                        val threshold = 48.dp.toPx()
+                        if (totalDx > threshold) goPrev()
+                        else if (totalDx < -threshold) goNext()
+                    }
+                    break
+                }
+                val dx = change.position.x - startX
+                val dy = change.position.y - startY
+                totalDx = dx
+                if (!lockedHorizontal) {
+                    if (abs(dx) > 10f && abs(dx) > abs(dy) * 1.2f) {
+                        lockedHorizontal = true
+                    } else if (abs(dy) > 18f && abs(dy) > abs(dx) * 1.2f) {
+                        break
+                    }
+                }
+                if (lockedHorizontal) {
+                    change.consume()
+                }
+            }
+        }
+    }
+
+    CleanCard(
+        cornerRadius = 22.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(swipeModifier)
     ) {
-        SoftIconButton(
-            icon = Icons.Rounded.ChevronLeft,
-            contentDescription = "上一周",
-            tint = QingLvColors.InkMuted,
-            touchSize = 40.dp,
-            iconSize = 20.dp,
-            onClick = onPreviousWeek
-        )
-
-        Row(
-            modifier = Modifier.weight(1f),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp)
         ) {
-            weekDates.forEach { date ->
-                val isSelected = date == selectedDate
-                val hasLog = loggedDates.contains(date.format(formatter))
-
-                val circleBg by animateColorAsState(
-                    targetValue = if (isSelected) QingLvColors.VioletPrimary
-                    else QingLvColors.VioletPrimary.copy(alpha = 0f),
-                    animationSpec = tween(220, easing = FastOutSlowInEasing),
-                    label = "dayCircleBg"
-                )
-                val dayTextColor by animateColorAsState(
-                    targetValue = if (isSelected) QingLvColors.OnVioletPrimary else QingLvColors.InkPrimary,
-                    animationSpec = tween(200),
-                    label = "dayTextColor"
-                )
-                val circleScale by animateFloatAsState(
-                    targetValue = if (isSelected) 1.06f else 1f,
-                    animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
-                    label = "dayScale"
-                )
-
-                Column(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .bounceClickable(pressedScale = 0.90f) { onSelectDate(date) }
-                        .padding(horizontal = 2.dp, vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+            // Compact Calendar Header: Month title + Week/Month switcher + Prev/Next chevrons
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = chineseWeekdayShort(date.dayOfWeek),
-                        fontSize = 11.sp,
-                        color = if (isSelected) QingLvColors.VioletPrimary else QingLvColors.InkMuted
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .graphicsLayer {
-                                scaleX = circleScale
-                                scaleY = circleScale
-                            }
-                            .clip(CircleShape)
-                            .background(circleBg),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = date.dayOfMonth.toString(),
+                        text = headerLabel,
+                        style = TextStyle(
                             fontSize = 14.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                            color = dayTextColor
+                            fontWeight = FontWeight.Bold,
+                            color = QingLvColors.InkPrimary,
+                            fontFeatureSettings = "tnum"
+                        )
+                    )
+                    // Segmented Week / Month toggle
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(QingLvColors.InputSurface)
+                            .padding(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        listOf("周" to false, "月" to true).forEach { (label, monthMode) ->
+                            val active = isMonthView == monthMode
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (active) QingLvColors.VioletPrimary else Color.Transparent)
+                                    .bounceClickable(pressedScale = 0.92f) {
+                                        if (monthMode && !isMonthView) {
+                                            displayedMonth = YearMonth.from(selectedDate)
+                                        }
+                                        isMonthView = monthMode
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 3.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (active) QingLvColors.OnVioletPrimary else QingLvColors.InkSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    SoftIconButton(
+                        icon = Icons.Rounded.ChevronLeft,
+                        contentDescription = if (isMonthView) "上个月" else "上一周",
+                        tint = QingLvColors.InkSecondary,
+                        touchSize = 32.dp,
+                        iconSize = 18.dp,
+                        onClick = ::goPrev
+                    )
+                    SoftIconButton(
+                        icon = Icons.Rounded.ChevronRight,
+                        contentDescription = if (isMonthView) "下个月" else "下一周",
+                        enabled = canGoNext,
+                        tint = if (canGoNext) QingLvColors.InkSecondary else QingLvColors.DividerLight,
+                        touchSize = 32.dp,
+                        iconSize = 18.dp,
+                        onClick = ::goNext
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            AnimatedContent(
+                targetState = isMonthView,
+                transitionSpec = {
+                    (fadeIn(tween(220, easing = FastOutSlowInEasing)))
+                        .togetherWith(fadeOut(tween(160, easing = FastOutSlowInEasing)))
+                },
+                label = "calendarModeTransition"
+            ) { monthMode ->
+                if (!monthMode) {
+                    AnimatedContent(
+                        targetState = weekDates,
+                        transitionSpec = {
+                            val forward = (targetState.firstOrNull() ?: today).isAfter(initialState.firstOrNull() ?: today)
+                            (fadeIn(tween(200)) + slideInHorizontally(tween(220)) { if (forward) it / 4 else -it / 4 })
+                                .togetherWith(
+                                    fadeOut(tween(150)) + slideOutHorizontally(tween(180)) { if (forward) -it / 4 else it / 4 }
+                                )
+                        },
+                        label = "weekSlideTransition"
+                    ) { dates ->
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            dates.forEach { date ->
+                                CalendarDayCell(
+                                    date = date,
+                                    isSelected = date == selectedDate,
+                                    isToday = date == today,
+                                    isCurrentMonth = true,
+                                    isFuture = date.isAfter(today),
+                                    hasLog = loggedDates.contains(date.format(DateTimeFormatter.ISO_LOCAL_DATE)),
+                                    showWeekday = true,
+                                    onClick = { onSelectDate(date) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    AnimatedContent(
+                        targetState = displayedMonth,
+                        transitionSpec = {
+                            val forward = targetState.isAfter(initialState)
+                            (fadeIn(tween(200)) + slideInHorizontally(tween(220)) { if (forward) it / 4 else -it / 4 })
+                                .togetherWith(
+                                    fadeOut(tween(150)) + slideOutHorizontally(tween(180)) { if (forward) -it / 4 else it / 4 }
+                                )
+                        },
+                        label = "monthSlideTransition"
+                    ) { month ->
+                        MonthCalendarGrid(
+                            month = month,
+                            selectedDate = selectedDate,
+                            today = today,
+                            loggedDates = loggedDates,
+                            onSelectDate = onSelectDate
                         )
                     }
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(4.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (hasLog && !isSelected) QingLvColors.VioletPrimary.copy(alpha = 0.55f)
-                                else QingLvColors.VioletPrimary.copy(alpha = 0f)
-                            )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MonthCalendarGrid(
+    month: YearMonth,
+    selectedDate: LocalDate,
+    today: LocalDate,
+    loggedDates: Set<String>,
+    onSelectDate: (LocalDate) -> Unit
+) {
+    val formatter = DateTimeFormatter.ISO_LOCAL_DATE
+    val firstDayOfMonth = month.atDay(1)
+    val startOffset = firstDayOfMonth.dayOfWeek.value - 1 // Monday = 0 .. Sunday = 6
+    val daysInMonth = month.lengthOfMonth()
+    val totalCells = ((startOffset + daysInMonth + 6) / 7) * 7
+    val gridStart = firstDayOfMonth.minusDays(startOffset.toLong())
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        // Weekday header (一 .. 日)
+        Row(modifier = Modifier.fillMaxWidth()) {
+            DayOfWeek.entries.forEach { dow ->
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(bottom = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = chineseWeekdayShort(dow),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = QingLvColors.InkMuted
                     )
                 }
             }
         }
 
-        SoftIconButton(
-            icon = Icons.Rounded.ChevronRight,
-            contentDescription = "下一周",
-            enabled = canGoNextWeek,
-            tint = if (canGoNextWeek) QingLvColors.InkMuted else QingLvColors.DividerLight,
-            touchSize = 40.dp,
-            iconSize = 20.dp,
-            onClick = onNextWeek
+        // Calendar weeks
+        for (row in 0 until totalCells / 7) {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                for (col in 0 until 7) {
+                    val date = gridStart.plusDays((row * 7 + col).toLong())
+                    val inMonth = date.year == month.year && date.monthValue == month.monthValue
+                    CalendarDayCell(
+                        date = date,
+                        isSelected = date == selectedDate,
+                        isToday = date == today,
+                        isCurrentMonth = inMonth,
+                        isFuture = date.isAfter(today),
+                        hasLog = loggedDates.contains(date.format(formatter)),
+                        showWeekday = false,
+                        onClick = { onSelectDate(date) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalendarDayCell(
+    date: LocalDate,
+    isSelected: Boolean,
+    isToday: Boolean,
+    isCurrentMonth: Boolean,
+    isFuture: Boolean,
+    hasLog: Boolean,
+    showWeekday: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val clickable = !isFuture && isCurrentMonth
+    val circleBg by animateColorAsState(
+        targetValue = if (isSelected) QingLvColors.VioletPrimary
+        else Color.Transparent,
+        animationSpec = tween(200, easing = FastOutSlowInEasing),
+        label = "dayCircleBg"
+    )
+    val dayTextColor by animateColorAsState(
+        targetValue = when {
+            isSelected -> QingLvColors.OnVioletPrimary
+            !isCurrentMonth -> QingLvColors.InkMuted.copy(alpha = 0.35f)
+            isFuture -> QingLvColors.InkMuted.copy(alpha = 0.45f)
+            isToday -> QingLvColors.VioletPrimary
+            else -> QingLvColors.InkPrimary
+        },
+        animationSpec = tween(180),
+        label = "dayTextColor"
+    )
+    val circleScale by animateFloatAsState(
+        targetValue = if (isSelected) 1.05f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
+        label = "dayScale"
+    )
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .bounceClickable(enabled = clickable, pressedScale = 0.90f, onClick = onClick)
+            .padding(vertical = 3.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        if (showWeekday) {
+            Text(
+                text = chineseWeekdayShort(date.dayOfWeek),
+                fontSize = 11.sp,
+                color = if (isSelected) QingLvColors.VioletPrimary else QingLvColors.InkMuted
+            )
+            Spacer(modifier = Modifier.height(5.dp))
+        }
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .aspectRatio(1f)
+                .graphicsLayer {
+                    scaleX = circleScale
+                    scaleY = circleScale
+                }
+                .clip(CircleShape)
+                .background(circleBg)
+                .then(
+                    if (isToday && !isSelected) {
+                        Modifier.border(
+                            width = 1.2.dp,
+                            color = QingLvColors.VioletPrimary.copy(alpha = 0.55f),
+                            shape = CircleShape
+                        )
+                    } else {
+                        Modifier
+                    }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = date.dayOfMonth.toString(),
+                style = TextStyle(
+                    fontSize = 13.sp,
+                    fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.SemiBold,
+                    color = dayTextColor,
+                    fontFeatureSettings = "tnum"
+                )
+            )
+        }
+        Spacer(modifier = Modifier.height(3.dp))
+        Box(
+            modifier = Modifier
+                .size(4.dp)
+                .aspectRatio(1f)
+                .clip(CircleShape)
+                .background(
+                    if (hasLog && !isSelected && isCurrentMonth) QingLvColors.VioletPrimary.copy(alpha = 0.60f)
+                    else Color.Transparent
+                )
         )
     }
 }
@@ -472,7 +769,6 @@ private fun WeekStrip(
 @Composable
 private fun HeroHealthCard(
     uiState: HealthUiState,
-    onSettingsClick: () -> Unit,
     onPrimaryActionClick: () -> Unit
 ) {
     val heroGradient = Brush.linearGradient(
@@ -513,48 +809,26 @@ private fun HeroHealthCard(
                 .fillMaxWidth()
                 .padding(20.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(
+                        if (overCalorieTarget) warmAlertColor.copy(alpha = 0.16f)
+                        else Color.White.copy(alpha = 0.13f)
+                    )
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            if (overCalorieTarget) warmAlertColor.copy(alpha = 0.16f)
-                            else Color.White.copy(alpha = 0.13f)
-                        )
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = when {
-                            overCalorieTarget -> "净摄入超出目标 ${uiState.calorieExceeded} kcal"
-                            uiState.totalCaloriesBurned > 0 ->
-                                "净摄入 ${uiState.netCalories} · 还可吃 ${uiState.calorieRemaining} kcal"
-                            else -> "今日热量余量 ${uiState.calorieRemaining} kcal"
-                        },
-                        fontSize = 12.sp,
-                        color = if (overCalorieTarget) warmAlertColor else QingLvColors.LimeAccent,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color.White.copy(alpha = 0.13f))
-                        .bounceClickable(pressedScale = 0.90f, onClick = onSettingsClick),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Tune,
-                        contentDescription = "调整健康目标",
-                        tint = Color.White.copy(alpha = 0.92f),
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
+                Text(
+                    text = when {
+                        overCalorieTarget -> "净摄入超出目标 ${uiState.calorieExceeded} kcal"
+                        uiState.totalCaloriesBurned > 0 ->
+                            "净摄入 ${uiState.netCalories} · 还可吃 ${uiState.calorieRemaining} kcal"
+                        else -> "今日热量余量 ${uiState.calorieRemaining} kcal"
+                    },
+                    fontSize = 12.sp,
+                    color = if (overCalorieTarget) warmAlertColor else QingLvColors.LimeAccent,
+                    fontWeight = FontWeight.Medium
+                )
             }
 
             Spacer(modifier = Modifier.height(18.dp))

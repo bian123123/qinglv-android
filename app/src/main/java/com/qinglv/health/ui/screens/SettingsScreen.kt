@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
@@ -36,10 +37,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qinglv.health.BuildConfig
+import com.qinglv.health.data.DeepSeekSettings
 import com.qinglv.health.data.ThemeMode
 import com.qinglv.health.data.UpdateState
 import com.qinglv.health.data.WeightUnit
@@ -52,10 +55,12 @@ import com.qinglv.health.ui.theme.QingLvColors
 @Composable
 fun SettingsScreen(
     uiState: HealthUiState,
+    deepSeekKeyVersion: Int = 0,
     onBack: () -> Unit,
     onToggleHaptics: (Boolean) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onSelectWeightUnit: (WeightUnit) -> Unit,
+    onOpenDeepSeek: () -> Unit,
     onOpenPrivacy: () -> Unit,
     onOpenReminders: () -> Unit,
     onExportBackup: () -> Unit,
@@ -63,8 +68,10 @@ fun SettingsScreen(
     onRecoverBackup: () -> Unit,
     onCheckUpdate: () -> Unit
 ) {
+    val context = LocalContext.current
     val goals = uiState.goals
     val activeRemindersCount = uiState.reminders.count { it.enabled }
+    val deepSeekKey = DeepSeekSettings.getApiKey(context).takeIf { deepSeekKeyVersion >= 0 }.orEmpty()
 
     LazyColumn(
         modifier = Modifier
@@ -227,6 +234,20 @@ fun SettingsScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
+                    SettingsRow(
+                        icon = Icons.Rounded.AutoAwesome,
+                        iconBg = QingLvColors.VioletSoft,
+                        iconTint = QingLvColors.VioletPrimary,
+                        title = "DeepSeek 智能估算",
+                        subtitle = if (deepSeekKey.isNotBlank()) {
+                            "已配置 · ${DeepSeekSettings.maskedKey(deepSeekKey)}（仅存本机）"
+                        } else {
+                            "填入自己的 API Key，饮食页可 AI 算热量"
+                        },
+                        onClick = onOpenDeepSeek
+                    )
+                    HorizontalDivider(color = QingLvColors.DividerLight)
+
                     SettingsRow(
                         icon = Icons.Rounded.Lock,
                         iconBg = QingLvColors.VioletSoft,

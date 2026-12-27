@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,8 +66,9 @@ import com.qinglv.health.data.WorkoutPlan
 import com.qinglv.health.ui.GuidedPhase
 import com.qinglv.health.ui.HealthUiState
 import com.qinglv.health.ui.components.CleanCard
-import com.qinglv.health.ui.components.SoftChip
+import com.qinglv.health.ui.components.ExercisePoseBadge
 import com.qinglv.health.ui.components.SoftIconButton
+import com.qinglv.health.ui.components.SoftProgressBar
 import com.qinglv.health.ui.components.SoftTextAction
 import com.qinglv.health.ui.components.bounceClickable
 import com.qinglv.health.ui.components.mainTabBottomPadding
@@ -138,8 +140,13 @@ fun WorkoutScreen(
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
                         .background(QingLvColors.VioletSoft)
+                        .border(
+                            width = 1.dp,
+                            color = QingLvColors.VioletPrimary.copy(alpha = if (QingLvColors.isDark) 0.42f else 0.28f),
+                            shape = RoundedCornerShape(16.dp)
+                        )
                         .bounceClickable(pressedScale = 0.93f, onClick = onAddCustomWorkout)
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .padding(horizontal = 14.dp, vertical = 9.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -160,21 +167,66 @@ fun WorkoutScreen(
             }
         }
 
-        // Mode switcher: Guided Plan vs Free Stopwatch
+        // Mode switcher: unified bordered segmented control for crisp boundary visibility
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SoftChip(
-                    label = "跟练计划 · 含休息",
-                    selected = modeIndex == 0,
-                    onClick = { if (!uiState.timerHasSession) modeIndex = 0 },
-                    modifier = Modifier.weight(1f)
-                )
-                SoftChip(
-                    label = "自由计时",
-                    selected = modeIndex == 1,
-                    onClick = { if (!session.isActive) modeIndex = 1 },
-                    modifier = Modifier.weight(1f)
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(QingLvColors.CardSurface.copy(alpha = 0.92f))
+                    .border(
+                        width = 1.dp,
+                        color = if (QingLvColors.isDark) {
+                            Color.White.copy(alpha = 0.14f)
+                        } else {
+                            Color(0xFF2D2742).copy(alpha = 0.14f)
+                        },
+                        shape = RoundedCornerShape(16.dp)
+                    )
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf(
+                    "跟练计划 · 含休息" to 0,
+                    "自由计时" to 1
+                ).forEach { (label, idx) ->
+                    val selected = modeIndex == idx
+                    val enabled = if (idx == 0) !uiState.timerHasSession else !session.isActive
+                    val pillBg by animateColorAsState(
+                        targetValue = if (selected) QingLvColors.VioletPrimary else Color.Transparent,
+                        animationSpec = tween(200),
+                        label = "workoutModeBg_$idx"
+                    )
+                    val pillFg by animateColorAsState(
+                        targetValue = when {
+                            selected -> QingLvColors.OnVioletPrimary
+                            enabled -> QingLvColors.InkPrimary.copy(alpha = 0.72f)
+                            else -> QingLvColors.InkMuted.copy(alpha = 0.5f)
+                        },
+                        animationSpec = tween(200),
+                        label = "workoutModeFg_$idx"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(pillBg)
+                            .bounceClickable(
+                                enabled = enabled,
+                                pressedScale = 0.95f
+                            ) { modeIndex = idx }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                            color = pillFg,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
         }
 
@@ -616,10 +668,38 @@ fun WorkoutScreen(
                                 fontFeatureSettings = "tnum"
                             )
                         )
-                        Text(
-                            text = "当日已累计运动 ${uiState.totalExerciseMinutes} 分钟 · 消耗 ${uiState.totalCaloriesBurned} kcal",
-                            fontSize = 12.sp,
-                            color = QingLvColors.HeroSubtext
+                        val dailyTarget = uiState.goals.dailyExerciseMinutesTarget.coerceAtLeast(1)
+                        val dailyProgress = (uiState.totalExerciseMinutes.toFloat() / dailyTarget).coerceIn(0f, 1f)
+                        val dailyPercent = (dailyProgress * 100).toInt()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "当日累计 ${uiState.totalExerciseMinutes} / $dailyTarget 分钟 · 消耗 ${uiState.totalCaloriesBurned} kcal",
+                                style = TextStyle(
+                                    fontSize = 12.sp,
+                                    color = QingLvColors.HeroSubtext,
+                                    fontFeatureSettings = "tnum"
+                                )
+                            )
+                            Text(
+                                text = if (dailyPercent >= 100) "已达标" else "$dailyPercent%",
+                                style = TextStyle(
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = QingLvColors.LimeAccent,
+                                    fontFeatureSettings = "tnum"
+                                )
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(7.dp))
+                        SoftProgressBar(
+                            progress = dailyProgress,
+                            height = 7.dp,
+                            color = QingLvColors.LimeAccent,
+                            trackColor = Color.White.copy(alpha = 0.16f)
                         )
 
                         Spacer(modifier = Modifier.height(18.dp))
@@ -840,105 +920,215 @@ private fun GuidedExerciseCard(
     onStepWork: (Int) -> Unit,
     onStepRest: (Int) -> Unit
 ) {
-    val badgeBg by animateColorAsState(
-        targetValue = if (exercise.selected) QingLvColors.VioletPrimary else QingLvColors.InputSurface,
+    val selected = exercise.selected
+    val poseBg by animateColorAsState(
+        targetValue = if (selected) QingLvColors.VioletSoft else QingLvColors.InputSurface,
+        animationSpec = tween(200),
+        label = "poseBadgeBg"
+    )
+    val poseTint by animateColorAsState(
+        targetValue = if (selected) QingLvColors.VioletPrimary else QingLvColors.InkMuted,
+        animationSpec = tween(200),
+        label = "poseBadgeTint"
+    )
+    val checkBg by animateColorAsState(
+        targetValue = if (selected) QingLvColors.VioletPrimary else Color.Transparent,
         animationSpec = tween(200),
         label = "guidedCheckBg"
     )
-    val badgeTint by animateColorAsState(
-        targetValue = if (exercise.selected) QingLvColors.OnVioletPrimary else QingLvColors.InkMuted,
+    val checkBorder by animateColorAsState(
+        targetValue = if (selected) QingLvColors.VioletPrimary else QingLvColors.DividerLight,
         animationSpec = tween(200),
-        label = "guidedCheckTint"
+        label = "guidedCheckBorder"
     )
+    val totalSec = (exercise.workSeconds + exercise.restSeconds).coerceAtLeast(1)
+    val workRatio = exercise.workSeconds.toFloat() / totalSec
 
     CleanCard(
-        cornerRadius = 20.dp,
+        cornerRadius = 22.dp,
+        borderColor = if (selected) QingLvColors.VioletPrimary.copy(alpha = 0.28f) else QingLvColors.CardHairline,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Row 1: Monochrome vector pose icon + Title/Category/Posture + Checkmark toggle
             Row(
                 modifier = Modifier
-                    .weight(1f)
+                    .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .bounceClickable(pressedScale = 0.97f, onClick = onToggleSelect)
-                    .padding(vertical = 4.dp),
+                    .bounceClickable(pressedScale = 0.98f, onClick = onToggleSelect),
                 verticalAlignment = Alignment.CenterVertically
+            ) {
+                ExercisePoseBadge(
+                    exerciseId = exercise.id,
+                    tint = poseTint,
+                    containerColor = poseBg,
+                    size = 48.dp
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = exercise.title,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (selected) QingLvColors.InkPrimary else QingLvColors.InkSecondary
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(QingLvColors.InputSurface)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = exercise.category.label,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (selected) QingLvColors.VioletPrimary else QingLvColors.InkMuted
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = exercise.posture,
+                        fontSize = 12.sp,
+                        color = QingLvColors.InkMuted,
+                        maxLines = 1
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(checkBg)
+                        .border(1.5.dp, checkBorder, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (selected) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "已选中",
+                            tint = QingLvColors.OnVioletPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+
+            // Work/Rest proportional ratio mini progress bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(QingLvColors.InputSurface),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(badgeBg),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = null,
-                        tint = badgeTint,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = exercise.title,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = QingLvColors.InkPrimary
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "${exercise.posture} · 休${exercise.restSeconds}秒",
-                        fontSize = 12.sp,
-                        color = QingLvColors.InkMuted
-                    )
-                }
+                        .weight(workRatio.coerceAtLeast(0.05f))
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(
+                            if (selected) QingLvColors.VioletPrimary else QingLvColors.InkMuted.copy(alpha = 0.35f)
+                        )
+                )
+                Box(
+                    modifier = Modifier
+                        .weight((1f - workRatio).coerceAtLeast(0.05f))
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(
+                            if (selected) QingLvColors.SkyInk.copy(alpha = 0.65f) else QingLvColors.DividerLight
+                        )
+                )
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                DurationAdjuster(label = "训练", seconds = exercise.workSeconds, onStep = onStepWork, step = 10)
-                DurationAdjuster(label = "休息", seconds = exercise.restSeconds, onStep = onStepRest, step = 5)
+
+            // Row 2: Equal-width compact steppers for Work & Rest seconds
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                DurationAdjuster(
+                    label = "训练",
+                    seconds = exercise.workSeconds,
+                    accentColor = if (selected) QingLvColors.VioletPrimary else QingLvColors.InkSecondary,
+                    step = 10,
+                    onStep = onStepWork,
+                    modifier = Modifier.weight(1f)
+                )
+                DurationAdjuster(
+                    label = "休息",
+                    seconds = exercise.restSeconds,
+                    accentColor = if (selected) QingLvColors.SkyInk else QingLvColors.InkSecondary,
+                    step = 5,
+                    onStep = onStepRest,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }
 }
 
 @Composable
-private fun DurationAdjuster(label: String, seconds: Int, step: Int, onStep: (Int) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(label, fontSize = 11.sp, color = QingLvColors.InkMuted)
+private fun DurationAdjuster(
+    label: String,
+    seconds: Int,
+    accentColor: Color,
+    step: Int,
+    onStep: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(QingLvColors.InputSurface)
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
         SoftIconButton(
             icon = Icons.Rounded.Remove,
             contentDescription = "${label}减${step}秒",
             tint = QingLvColors.InkSecondary,
-            containerColor = QingLvColors.InputSurface,
-            touchSize = 34.dp,
-            iconSize = 16.dp,
+            containerColor = QingLvColors.CardSurface,
+            touchSize = 30.dp,
+            iconSize = 15.dp,
             onClick = { onStep(-step) }
         )
-        Text(
-            text = "${seconds}s",
-            style = TextStyle(
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = QingLvColors.VioletPrimary,
-                fontFeatureSettings = "tnum",
-                textAlign = TextAlign.Center
-            ),
-            modifier = Modifier.widthIn(min = 34.dp)
-        )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = label,
+                fontSize = 10.sp,
+                color = QingLvColors.InkMuted
+            )
+            Text(
+                text = "${seconds}s",
+                style = TextStyle(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = accentColor,
+                    fontFeatureSettings = "tnum",
+                    textAlign = TextAlign.Center
+                ),
+                modifier = Modifier.widthIn(min = 32.dp)
+            )
+        }
         SoftIconButton(
             icon = Icons.Rounded.Add,
             contentDescription = "${label}加${step}秒",
             tint = QingLvColors.InkSecondary,
-            containerColor = QingLvColors.InputSurface,
-            touchSize = 34.dp,
-            iconSize = 16.dp,
+            containerColor = QingLvColors.CardSurface,
+            touchSize = 30.dp,
+            iconSize = 15.dp,
             onClick = { onStep(step) }
         )
     }

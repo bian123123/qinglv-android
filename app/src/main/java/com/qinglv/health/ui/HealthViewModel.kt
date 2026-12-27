@@ -196,7 +196,11 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun selectDate(date: LocalDate) {
-        refresh(date, selection.get().weekOffset)
+        val today = LocalDate.now()
+        val safeDate = if (date.isAfter(today)) today else date
+        val daysBack = java.time.temporal.ChronoUnit.DAYS.between(safeDate, today).coerceAtLeast(0L)
+        val newOffset = -(daysBack / 7L).toInt()
+        refresh(safeDate, newOffset)
     }
 
     fun previousWeek() {
