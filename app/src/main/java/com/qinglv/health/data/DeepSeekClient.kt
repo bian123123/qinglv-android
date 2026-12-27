@@ -71,9 +71,9 @@ data class AiMealEstimate(
 
 object DeepSeekClient {
     private const val CONNECT_TIMEOUT_MS = 12_000
-    private const val READ_TIMEOUT_MS = 28_000
+    private const val READ_TIMEOUT_MS = 45_000
 
-    private const val SYSTEM_PROMPT = """你是一位严谨、简洁的中国营养估算助手。用户会用自然语言描述他吃了一顿什么食物。
+    private const val SYSTEM_PROMPT = """你是一位严谨、简洁的中国营养估算助手。用户会用自然语言描述他吃了一顿什么食物，或上传食物照片。
 请按常见中餐/日常份量进行合理估算，并严格只返回一个 JSON 对象，不要包含任何多余文字或 Markdown 代码块。
 JSON 字段如下：
 {
@@ -106,8 +106,8 @@ JSON 字段如下：
         }
 
         val userText = when {
-            hasImage && desc.isNotEmpty() -> "请结合图片和以下补充说明估算这顿餐食的热量与营养素：$desc"
-            hasImage -> "请识别图片中的食物并按常见份量估算热量与三大营养素。"
+            hasImage && desc.isNotEmpty() -> "请结合图片和以下补充说明估算这顿餐食的热量与营养素，仅返回 JSON：$desc"
+            hasImage -> "请识别图片中的食物并按常见份量估算热量与三大营养素，仅返回 JSON。"
             else -> desc
         }
 
@@ -139,25 +139,40 @@ JSON 字段如下：
             JSONObject().put("role", "user").put("content", userText)
         }
 
-        runCatching {
-            val payload = JSONObject().apply {
-                put("model", effectiveModel)
+        val fallbackName = desc.takeIf { it.isNotBlank() }?.take(18) ?: "图片估算餐食"
+
+        fun buildPayload(useJsonMode: Boolean): String = JSONObject().apply {
+            put("model", effectiveModel)
+            // deepseek-flash enables thinking mode by default; disable it so reasoning tokens
+            // never exhaust max_tokens and leave message.content empty.
+            if (effectiveModel.contains("flash", ignoreCase = true)) {
+                put("reasoning_effort", "none")
+            } else {
                 put("temperature", 0.2)
-                put("max_tokens", 320)
-                put("response_format", JSONObject().put("type", "json_object"))
-                put(
-                    "messages",
-                    JSONArray().apply {
-                        put(JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
-                        put(userMessage)
-                    }
-                )
             }
-            val rawResponse = postJson(DeepSeekSettings.API_ENDPOINT, key, payload.toString())
-            parseMealEstimateResponse(
-                rawResponse,
-                fallbackName = desc.takeIf { it.isNotBlank() }?.take(18) ?: "图片估算餐食"
+            put("max_tokens", 1024)
+            if (useJsonMode) {
+                put("response_format", JSONObject().put("type", "json_object"))
+            }
+            put(
+                "messages",
+                JSONArray().apply {
+                    put(JSONObject().put("role", "system").put("content", SYSTEM_PROMPT))
+                    put(userMessage)
+                }
             )
+        }.toString()
+
+        runCatching {
+            val firstRaw = postJson(DeepSeekSettings.API_ENDPOINT, key, buildPayload(useJsonMode = true))
+            try {
+                parseMealEstimateResponse(firstRaw, fallbackName = fallbackName)
+            } catch (_: EmptyContentException) {
+                // DeepSeek JSON mode may occasionally return whitespace-only content;
+                // retry once without response_format and parse the JSON block directly.
+                val retryRaw = postJson(DeepSeekSettings.API_ENDPOINT, key, buildPayload(useJsonMode = false))
+                parseMealEstimateResponse(retryRaw, fallbackName = fallbackName)
+            }
         }.recoverCatching { throwable ->
             throw IllegalStateException(friendlyErrorMessage(throwable), throwable)
         }
@@ -170,10 +185,15 @@ JSON 字段如下：
         val key = apiKey.trim()
         if (key.isEmpty()) return@withContext Result.failure(IllegalStateException("API Key 不能为空"))
         runCatching {
+            val effectiveModel = model.ifBlank { DeepSeekSettings.DEFAULT_MODEL }
             val payload = JSONObject().apply {
-                put("model", model.ifBlank { DeepSeekSettings.DEFAULT_MODEL })
-                put("temperature", 0.0)
-                put("max_tokens", 12)
+                put("model", effectiveModel)
+                if (effectiveModel.contains("flash", ignoreCase = true)) {
+                    put("reasoning_effort", "none")
+                } else {
+                    put("temperature", 0.0)
+                }
+                put("max_tokens", 32)
                 put(
                     "messages",
                     JSONArray().apply {
@@ -196,15 +216,31 @@ JSON 字段如下：
         rawCompletionJson: String,
         fallbackName: String = "AI 估算饮食"
     ): AiMealEstimate {
+        if (rawCompletionJson.isBlank()) {
+            throw EmptyContentException("DeepSeek 返回空响应，请稍后重试")
+        }
         val root = JSONObject(rawCompletionJson)
         val choices = root.optJSONArray("choices")
             ?: error("响应格式异常：缺少 choices")
         if (choices.length() == 0) error("DeepSeek 未返回估算结果")
-        val contentRaw = choices.getJSONObject(0)
+        val firstChoice = choices.getJSONObject(0)
+        val finishReason = firstChoice.optString("finish_reason", "")
+        val contentRaw = firstChoice
             .getJSONObject("message")
             .optString("content", "")
             .trim()
+        if (contentRaw.isEmpty()) {
+            val msg = if (finishReason == "length") {
+                "估算输出被截断，请重试或精简描述"
+            } else {
+                "模型未返回有效估算结果，请重试"
+            }
+            throw EmptyContentException(msg)
+        }
         val jsonText = extractJsonObject(contentRaw)
+        if (jsonText.isBlank()) {
+            throw EmptyContentException("未能解析估算结果，请重试")
+        }
         val obj = JSONObject(jsonText)
 
         val calories = obj.optDouble("calories", 0.0).toInt().coerceIn(0, 5000)
@@ -268,6 +304,8 @@ JSON 字段如下：
 
     private class HttpException(val statusCode: Int, val responseBody: String) : Exception("HTTP $statusCode")
 
+    internal class EmptyContentException(message: String) : IllegalStateException(message)
+
     private fun friendlyErrorMessage(throwable: Throwable): String {
         return when (throwable) {
             is HttpException -> when (throwable.statusCode) {
@@ -284,6 +322,7 @@ JSON 字段如下：
             }
             is SocketTimeoutException -> "请求超时，请检查网络后重试"
             is UnknownHostException -> "无法连接 DeepSeek 服务，请检查网络连接"
+            is org.json.JSONException -> "AI 返回格式异常，请稍后重试"
             is IllegalStateException -> throwable.message ?: "估算失败，请重试"
             else -> throwable.message?.takeIf { it.isNotBlank() } ?: "估算失败，请稍后重试"
         }

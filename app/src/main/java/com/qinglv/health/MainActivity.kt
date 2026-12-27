@@ -1160,13 +1160,8 @@ private fun FloatingCapsuleTabBar(
                 )
             )
             .border(
-                width = 0.8.dp,
-                brush = Brush.verticalGradient(
-                    listOf(
-                        if (isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.85f),
-                        if (isDark) Color.White.copy(alpha = 0.06f) else Color(0xFF2D2742).copy(alpha = 0.07f)
-                    )
-                ),
+                width = 0.25.dp,
+                color = if (isDark) Color.White.copy(alpha = 0.16f) else Color(0xFFD8D8DF),
                 shape = capsuleShape
             )
             .padding(horizontal = 6.dp, vertical = 6.dp)

@@ -79,4 +79,23 @@ class DeepSeekClientTest {
 
         DeepSeekClient.parseMealEstimateResponse(response)
     }
+
+    @Test(expected = DeepSeekClient.EmptyContentException::class)
+    fun parseMealEstimateResponse_emptyContentThrowsEmptyContentException() {
+        val response = """
+            {
+              "choices": [
+                {
+                  "finish_reason": "length",
+                  "message": {
+                    "reasoning_content": "Thinking about biscuits...",
+                    "content": ""
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+
+        DeepSeekClient.parseMealEstimateResponse(response)
+    }
 }
