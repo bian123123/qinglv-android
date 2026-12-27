@@ -1,0 +1,166 @@
+name: Release Signed APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      create_github_release:
+        description: 'Create or update a GitHub Release with the signed APK'
+        type: boolean
+        default: true
+      release_notes:
+        description: 'Optional release notes (Markdown)'
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: 'gradle'
+
+      - name: Read app version from Gradle config
+        id: version
+        run: |
+          VERSION_NAME=$(grep -E '^\s*versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          VERSION_CODE=$(grep -E '^\s*versionCode\s*=' app/build.gradle.kts | head -n1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')
+          if [ -z "$VERSION_NAME" ] || [ -z "$VERSION_CODE" ]; then
+            echo "Failed to parse versionName/versionCode from app/build.gradle.kts"
+            exit 1
+          fi
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "Parsed version: v${VERSION_NAME} (versionCode=${VERSION_CODE})"
+
+      - name: Decode release keystore
+        env:
+          QINGLV_KEYSTORE_BASE64: ${{ secrets.QINGLV_KEYSTORE_BASE64 }}
+          QINGLV_KEYSTORE_PASSWORD: ${{ secrets.QINGLV_KEYSTORE_PASSWORD }}
+          QINGLV_KEY_ALIAS: ${{ secrets.QINGLV_KEY_ALIAS }}
+          QINGLV_KEY_PASSWORD: ${{ secrets.QINGLV_KEY_PASSWORD }}
+        run: |
+          if [ -z "$QINGLV_KEYSTORE_BASE64" ] || [ -z "$QINGLV_KEYSTORE_PASSWORD" ] || [ -z "$QINGLV_KEY_ALIAS" ] || [ -z "$QINGLV_KEY_PASSWORD" ]; then
+            echo "Missing one or more required QINGLV_KEYSTORE_* secrets"
+            exit 1
+          fi
+          printf '%s' "$QINGLV_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/qinglv-release.jks"
+          chmod 600 "$RUNNER_TEMP/qinglv-release.jks"
+
+      - name: Run unit tests and build signed Release APK
+        env:
+          QINGLV_KEYSTORE_PATH: ${{ runner.temp }}/qinglv-release.jks
+          QINGLV_KEYSTORE_PASSWORD: ${{ secrets.QINGLV_KEYSTORE_PASSWORD }}
+          QINGLV_KEY_ALIAS: ${{ secrets.QINGLV_KEY_ALIAS }}
+          QINGLV_KEY_PASSWORD: ${{ secrets.QINGLV_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest assembleRelease --no-daemon --console=plain
+
+      - name: Clean up decoded keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/qinglv-release.jks"
+
+      - name: Verify APK signature and package metadata
+        id: pkg
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+        run: |
+          APK_SRC="app/build/outputs/apk/release/app-release.apk"
+          EXPECTED_CERT="55:2F:26:84:89:CC:99:08:19:3B:F3:46:22:00:D9:BE:EF:A2:C2:1C:C9:3A:8D:01:40:A5:A4:E2:38:F6:31:8F"
+          ACTUAL_CERT=$(keytool -printcert -jarfile "$APK_SRC" | grep 'SHA256:' | head -n1 | awk '{print $2}')
+          echo "APK cert SHA256: $ACTUAL_CERT"
+          if [ "$ACTUAL_CERT" != "$EXPECTED_CERT" ]; then
+            echo "ERROR: APK signing certificate mismatch! Expected $EXPECTED_CERT but got $ACTUAL_CERT"
+            exit 1
+          fi
+
+          mkdir -p dist
+          APK_NAME="QingLv-${VERSION_NAME}.apk"
+          APK_OUT="dist/${APK_NAME}"
+          cp "$APK_SRC" "$APK_OUT"
+
+          SIZE_BYTES=$(stat -c "%s" "$APK_OUT")
+          SHA256=$(sha256sum "$APK_OUT" | awk '{print $1}')
+          SIZE_MB=$(awk "BEGIN {printf \"%.2f\", $SIZE_BYTES/1048576}")
+
+          cat > dist/metadata.json <<EOF
+          {
+            "versionCode": ${VERSION_CODE},
+            "versionName": "${VERSION_NAME}",
+            "apkName": "${APK_NAME}",
+            "sizeBytes": ${SIZE_BYTES},
+            "sizeMb": "${SIZE_MB}",
+            "sha256": "${SHA256}",
+            "certSha256": "${ACTUAL_CERT}"
+          }
+          EOF
+
+          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+          echo "apk_path=$APK_OUT" >> "$GITHUB_OUTPUT"
+          echo "size_bytes=$SIZE_BYTES" >> "$GITHUB_OUTPUT"
+          echo "size_mb=$SIZE_MB" >> "$GITHUB_OUTPUT"
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+
+      - name: Upload signed APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: qinglv-release-apk
+          path: |
+            ${{ steps.pkg.outputs.apk_path }}
+            dist/metadata.json
+          retention-days: 30
+
+      - name: Create or update GitHub Release
+        if: github.event_name == 'push' || inputs.create_github_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          APK_NAME: ${{ steps.pkg.outputs.apk_name }}
+          APK_PATH: ${{ steps.pkg.outputs.apk_path }}
+          SIZE_BYTES: ${{ steps.pkg.outputs.size_bytes }}
+          SIZE_MB: ${{ steps.pkg.outputs.size_mb }}
+          SHA256: ${{ steps.pkg.outputs.sha256 }}
+          CUSTOM_NOTES: ${{ inputs.release_notes }}
+        run: |
+          TAG="v${VERSION_NAME}"
+          BODY=$(cat <<EOF
+          ### 轻律 QingLv v${VERSION_NAME} (versionCode ${VERSION_CODE})
+
+          - **文件**：\`${APK_NAME}\`
+          - **大小**：${SIZE_MB} MB (${SIZE_BYTES} bytes)
+          - **APK SHA-256**：\`${SHA256}\`
+          - **正式签名证书**：已通过固定 Release 证书指纹校验，支持旧版无缝覆盖升级
+          EOF
+          )
+          if [ -n "$CUSTOM_NOTES" ]; then
+            BODY="${CUSTOM_NOTES}"$'\n\n'"${BODY}"
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_PATH" dist/metadata.json --clobber
+            gh release edit "$TAG" --title "QingLv ${TAG}" --notes "$BODY"
+          else
+            gh release create "$TAG" "$APK_PATH" dist/metadata.json \
+              --title "QingLv ${TAG}" \
+              --notes "$BODY"
+          fi
