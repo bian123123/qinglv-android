@@ -55,6 +55,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -110,6 +111,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -118,6 +126,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.qinglv.health.data.AppUpdater
 import com.qinglv.health.data.BackupPreview
+import com.qinglv.health.data.DailyStatus
 import com.qinglv.health.data.EncryptedBackup
 import com.qinglv.health.widget.QingLvWidgetProvider
 import com.qinglv.health.data.ThemeMode
@@ -144,6 +153,7 @@ import com.qinglv.health.ui.components.QuickAddHubSheet
 import com.qinglv.health.ui.components.RemindersSheet
 import com.qinglv.health.ui.components.bounceClickable
 import com.qinglv.health.ui.components.defaultMealTypeForNow
+import com.qinglv.health.ui.components.dietRecordDateLabel
 import com.qinglv.health.ui.screens.DietScreen
 import com.qinglv.health.ui.screens.OnboardingScreen
 import com.qinglv.health.ui.screens.ProfileScreen
@@ -327,7 +337,7 @@ private fun QingLvMainContent(
         when (widgetAction) {
             QingLvWidgetProvider.ACTION_QUICK_ADD -> {
                 showSettingsPage = false
-                viewModel.jumpToToday(); navigateToTab(BottomTab.TODAY); activeSheet = ActiveSheet.QuickHub
+                viewModel.jumpToToday(); navigateToTab(BottomTab.TODAY); activeSheet = ActiveSheet.QuickHub(LocalDate.now())
                 onWidgetActionConsumed()
             }
             QingLvWidgetProvider.ACTION_WEIGHT -> {
@@ -703,12 +713,12 @@ private fun QingLvMainContent(
                                     onPreviousWeek = viewModel::previousWeek,
                                     onNextWeek = viewModel::nextWeek,
                                     onJumpToToday = viewModel::jumpToToday,
-                                    onOpenQuickAdd = { activeSheet = ActiveSheet.QuickHub },
-                                    onOpenDailyStatus = { activeSheet = ActiveSheet.DailyStatusEditor },
+                                    onOpenQuickAdd = { activeSheet = ActiveSheet.QuickHub(uiState.selectedDate) },
+                                    onOpenDailyStatus = { activeSheet = ActiveSheet.DailyStatusEditor(uiState.selectedDate) },
                                     onOpenReminders = { activeSheet = ActiveSheet.RemindersManager },
                                     onOpenProfileTab = { navigateToTab(BottomTab.PROFILE) },
                                     onOpenGoals = { activeSheet = ActiveSheet.GoalsSettings },
-                                    onAddWaterCup = { viewModel.adjustWater(1) },
+                                    onAddWaterCup = { viewModel.adjustWaterForDate(uiState.selectedDate, 1) },
                                     onEditWeight = { activeSheet = ActiveSheet.WeightEditor(it) },
                                     onDeleteWeight = { entry ->
                                         val label = WeightConverter.formatWithUnit(entry.weightKg, uiState.weightUnit)
@@ -729,7 +739,7 @@ private fun QingLvMainContent(
 
                                 BottomTab.WORKOUT -> WorkoutScreen(
                                     uiState = uiState,
-                                    onAddCustomWorkout = { activeSheet = ActiveSheet.WorkoutEditor(null) },
+                                    onAddCustomWorkout = { activeSheet = ActiveSheet.WorkoutEditor(null, uiState.selectedDate) },
                                     onToggleGuidedExercise = viewModel::toggleGuidedExercise,
                                     onAdjustGuidedDuration = viewModel::adjustGuidedExerciseDurations,
                                     onStartGuidedSession = {
@@ -753,7 +763,9 @@ private fun QingLvMainContent(
                                         viewModel.finishTimerAndLog()
                                     },
                                     onResetTimer = viewModel::resetTimer,
-                                    onQuickLogWorkout = viewModel::addWorkout,
+                                    onQuickLogWorkout = { title, category, minutes, kcal, note ->
+                                        viewModel.addWorkoutForDate(uiState.selectedDate, title, category, minutes, kcal, note)
+                                    },
                                     onSaveWorkoutPlan = viewModel::saveWorkoutPlan,
                                     onLoadWorkoutPlan = viewModel::loadWorkoutPlan,
                                     onDeleteWorkoutPlan = viewModel::deleteWorkoutPlan,
@@ -768,16 +780,21 @@ private fun QingLvMainContent(
                                     uiState = uiState,
                                     onSelectDate = viewModel::selectDate,
                                     onOpenFoodSearch = { mealType ->
-                                        activeSheet = ActiveSheet.FoodSearch(mealType)
+                                        activeSheet = ActiveSheet.FoodSearch(mealType, uiState.selectedDate)
                                     },
                                     onOpenAiEstimate = { mealType ->
-                                        activeSheet = ActiveSheet.AiMealEstimate(mealType)
+                                        activeSheet = ActiveSheet.AiMealEstimate(mealType, uiState.selectedDate)
                                     },
                                     onAddCustomMeal = { mealType ->
-                                        activeSheet = ActiveSheet.MealEditor(null, mealType)
+                                        activeSheet = ActiveSheet.MealEditor(null, mealType, uiState.selectedDate)
                                     },
-                                    onQuickAddFood = viewModel::addMeal,
-                                    onAddMealCombo = { combo -> viewModel.addMealCombo(combo) { ok ->
+                                    onQuickAddFood = { mealType, name, calories, protein, carbs, fat ->
+                                        val date = uiState.selectedDate
+                                        viewModel.addMealForDate(date, mealType, name, calories, protein, carbs, fat) { ok ->
+                                            showInfoSnackbar(if (ok) "已记录到 ${dietRecordDateLabel(date)} · ${mealType.label}" else "饮食记录保存失败，请重试")
+                                        }
+                                    },
+                                    onAddMealCombo = { combo -> viewModel.addMealComboForDate(uiState.selectedDate, combo) { ok ->
                                         showInfoSnackbar(if (ok) "常用餐已添加" else "添加失败，请重试")
                                     } },
                                     onEditMeal = { activeSheet = ActiveSheet.MealEditor(it) },
@@ -785,7 +802,7 @@ private fun QingLvMainContent(
                                         viewModel.deleteMealEntry(entry)
                                         showUndoSnackbar("已删除饮食「${entry.name}」")
                                     },
-                                    onAdjustWater = viewModel::adjustWater
+                                    onAdjustWater = { viewModel.adjustWaterForDate(uiState.selectedDate, it) }
                                 )
 
                                 BottomTab.TRENDS -> TrendsScreen(
@@ -909,15 +926,17 @@ private fun QingLvMainContent(
     when (val sheet = activeSheet) {
         is ActiveSheet.QuickHub -> QuickAddHubSheet(
             onDismiss = { activeSheet = ActiveSheet.None },
-            onSelectWeight = { activeSheet = ActiveSheet.WeightEditor(null) },
-            onSelectWorkout = { activeSheet = ActiveSheet.WorkoutEditor(null) },
-            onSelectFoodSearch = { activeSheet = ActiveSheet.FoodSearch(defaultMealTypeForNow()) },
-            onSelectDailyStatus = { activeSheet = ActiveSheet.DailyStatusEditor },
-            onAddWaterCup = { viewModel.adjustWater(1) }
+            recordDate = sheet.recordDate,
+            onSelectWeight = { activeSheet = ActiveSheet.WeightEditor(null, sheet.recordDate) },
+            onSelectWorkout = { activeSheet = ActiveSheet.WorkoutEditor(null, sheet.recordDate) },
+            onSelectFoodSearch = { activeSheet = ActiveSheet.FoodSearch(defaultMealTypeForNow(), sheet.recordDate) },
+            onSelectDailyStatus = { activeSheet = ActiveSheet.DailyStatusEditor(sheet.recordDate) },
+            onAddWaterCup = { viewModel.adjustWaterForDate(sheet.recordDate, 1) }
         )
 
         is ActiveSheet.WeightEditor -> AddWeightSheet(
             editing = sheet.editing,
+            recordDate = sheet.editing?.let { LocalDate.parse(it.date) } ?: sheet.dateOverride ?: uiState.selectedDate,
             initialWeightKg = if (sheet.dateOverride != null)
                 uiState.allWeights.lastOrNull { it.date <= sheet.dateOverride.toString() }?.weightKg
                 else uiState.latestWeightKg,
@@ -936,19 +955,21 @@ private fun QingLvMainContent(
 
         is ActiveSheet.WorkoutEditor -> AddWorkoutSheet(
             editing = sheet.editing,
+            recordDate = sheet.editing?.let { LocalDate.parse(it.date) } ?: sheet.recordDate,
             onDismiss = { activeSheet = ActiveSheet.None },
             onSave = { title, category, mins, kcal, note ->
                 val editing = sheet.editing
                 if (editing != null) {
                     viewModel.updateWorkout(editing.id, title, category, mins, kcal, note)
                 } else {
-                    viewModel.addWorkout(title, category, mins, kcal, note)
+                    viewModel.addWorkoutForDate(sheet.recordDate, title, category, mins, kcal, note)
                 }
             }
         )
 
         is ActiveSheet.MealEditor -> AddMealSheet(
             editing = sheet.editing,
+            recordDate = sheet.editing?.let { LocalDate.parse(it.date) } ?: sheet.recordDate,
             initialMealType = sheet.initialMealType,
             onDismiss = { activeSheet = ActiveSheet.None },
             onSave = { mealType, name, calories, p, c, f ->
@@ -956,33 +977,49 @@ private fun QingLvMainContent(
                 if (editing != null) {
                     viewModel.updateMeal(editing.id, mealType, name, calories, p, c, f)
                 } else {
-                    viewModel.addMeal(mealType, name, calories, p, c, f)
+                    viewModel.addMealForDate(sheet.recordDate, mealType, name, calories, p, c, f) { ok ->
+                        showInfoSnackbar(if (ok) "饮食记录已保存" else "保存失败，请重试")
+                    }
                 }
             }
         )
 
         is ActiveSheet.FoodSearch -> EnhancedFoodLibrarySheet(
             initialMealType = sheet.initialMealType,
+            recordDate = sheet.recordDate,
             favoriteFoods = uiState.favoriteFoods,
             onToggleFavorite = viewModel::toggleFavoriteFood,
-            onAddMeal = viewModel::addMeal,
+            onAddMeal = { mealType, name, calories, protein, carbs, fat ->
+                viewModel.addMealForDate(sheet.recordDate, mealType, name, calories, protein, carbs, fat) { ok ->
+                    showInfoSnackbar(if (ok) "已记录到 ${dietRecordDateLabel(sheet.recordDate)} · ${mealType.label}" else "保存失败，请重试")
+                }
+            },
             onSwitchToCustom = { mealType ->
-                activeSheet = ActiveSheet.MealEditor(null, mealType)
+                activeSheet = ActiveSheet.MealEditor(null, mealType, sheet.recordDate)
             },
             onDismiss = { activeSheet = ActiveSheet.None }
         )
 
         is ActiveSheet.AiMealEstimate -> AiMealEstimateSheet(
             initialMealType = sheet.initialMealType,
-            onAddMeal = viewModel::addMeal,
+            recordDate = sheet.recordDate,
+            onAddMeal = { mealType, name, calories, protein, carbs, fat ->
+                viewModel.addMealForDate(sheet.recordDate, mealType, name, calories, protein, carbs, fat) { ok ->
+                    showInfoSnackbar(if (ok) "已记录到 ${dietRecordDateLabel(sheet.recordDate)} · ${mealType.label}" else "保存失败，请重试")
+                }
+            },
             onOpenSettings = { showDeepSeekSettings = true },
             onDismiss = { activeSheet = ActiveSheet.None }
         )
 
         is ActiveSheet.DailyStatusEditor -> DailyStatusSheet(
-            currentStatus = uiState.dayStatus,
+            currentStatus = if (uiState.dayStatus.date == sheet.recordDate.toString()) uiState.dayStatus
+                else uiState.allDailyStatuses.firstOrNull { it.date == sheet.recordDate.toString() }
+                    ?: DailyStatus(date = sheet.recordDate.toString()),
             onDismiss = { activeSheet = ActiveSheet.None },
-            onSave = viewModel::saveDailyStatus
+            onSave = { bodyFat, waist, sleep, tags, note ->
+                viewModel.saveDailyStatusForDate(sheet.recordDate, bodyFat, waist, sleep, tags, note)
+            }
         )
 
         is ActiveSheet.RemindersManager -> RemindersSheet(
@@ -1189,7 +1226,8 @@ private fun FloatingCapsuleTabBar(
                                     var cursor = 0f
                                     var tappedIndex = latestPagerPosition.roundToInt().coerceIn(0, tabCount - 1)
                                     for (i in 0 until tabCount) {
-                                        val p = (1f - abs(currentPos - i)).coerceIn(0f, 1f)
+                                        val raw = (1f - abs(currentPos - i)).coerceIn(0f, 1f)
+                                        val p = raw * raw * (3f - 2f * raw)
                                         val slotW = unitWidthPx * (1f + expandExtra * p)
                                         if (change.position.x <= cursor + slotW || i == tabCount - 1) {
                                             tappedIndex = i
@@ -1285,7 +1323,7 @@ private fun FloatingCapsuleTabBar(
             )
 
             Row(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().selectableGroup(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 tabs.forEachIndexed { index, tab ->
@@ -1307,7 +1345,13 @@ private fun FloatingCapsuleTabBar(
                         modifier = Modifier
                             .weight(slotWeight)
                             .fillMaxHeight()
-                            .clip(pillShape),
+                            .clip(pillShape)
+                            .clearAndSetSemantics {
+                                role = Role.Tab
+                                selected = pagerState.currentPage == index
+                                contentDescription = tab.label
+                                onClick { onSelectTab(tab); true }
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         Row(
@@ -1316,7 +1360,7 @@ private fun FloatingCapsuleTabBar(
                         ) {
                             Icon(
                                 imageVector = if (progress > 0.5f) tab.selectedIcon else tab.unselectedIcon,
-                                contentDescription = tab.label,
+                                contentDescription = null,
                                 tint = iconTint,
                                 modifier = Modifier
                                     .size(21.dp)

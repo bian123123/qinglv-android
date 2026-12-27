@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,6 +44,9 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -64,19 +68,37 @@ import com.qinglv.health.data.WorkoutCategory
 import com.qinglv.health.data.WorkoutEntry
 import com.qinglv.health.ui.theme.QingLvColors
 import java.util.Locale
+import java.time.LocalDate
 
 sealed interface ActiveSheet {
     data object None : ActiveSheet
-    data object QuickHub : ActiveSheet
-    data class WeightEditor(val editing: WeightEntry? = null, val dateOverride: java.time.LocalDate? = null) : ActiveSheet
-    data class WorkoutEditor(val editing: WorkoutEntry? = null) : ActiveSheet
-    data class MealEditor(val editing: MealEntry? = null, val initialMealType: MealType = MealType.LUNCH) : ActiveSheet
-    data class FoodSearch(val initialMealType: MealType = MealType.LUNCH) : ActiveSheet
-    data class AiMealEstimate(val initialMealType: MealType = MealType.LUNCH) : ActiveSheet
-    data object DailyStatusEditor : ActiveSheet
+    data class QuickHub(val recordDate: LocalDate) : ActiveSheet
+    data class WeightEditor(val editing: WeightEntry? = null, val dateOverride: LocalDate? = null) : ActiveSheet
+    data class WorkoutEditor(val editing: WorkoutEntry? = null, val recordDate: LocalDate = LocalDate.now()) : ActiveSheet
+    data class MealEditor(val editing: MealEntry? = null, val initialMealType: MealType = MealType.LUNCH,
+                          val recordDate: LocalDate = LocalDate.now()) : ActiveSheet
+    data class FoodSearch(val initialMealType: MealType = MealType.LUNCH, val recordDate: LocalDate = LocalDate.now()) : ActiveSheet
+    data class AiMealEstimate(val initialMealType: MealType = MealType.LUNCH, val recordDate: LocalDate = LocalDate.now()) : ActiveSheet
+    data class DailyStatusEditor(val recordDate: LocalDate) : ActiveSheet
     data object RemindersManager : ActiveSheet
     data object ProfileEditor : ActiveSheet
     data object GoalsSettings : ActiveSheet
+}
+
+/** The visible date belongs to the pending record, not whoever last changed the calendar. */
+fun recordDateLabel(date: LocalDate, today: LocalDate = LocalDate.now()): String =
+    (if (date == today) "今天 · " else "历史日期 · ") + dietRecordDateLabel(date, today)
+
+@Composable
+fun RecordDateHint(date: LocalDate?) {
+    if (date == null) return
+    Spacer(Modifier.height(4.dp))
+    Text(
+        text = "记录日期：${recordDateLabel(date)}",
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Medium,
+        color = if (date == LocalDate.now()) QingLvColors.InkSecondary else QingLvColors.VioletPrimary
+    )
 }
 
 @Composable
@@ -86,7 +108,8 @@ fun QuickAddHubSheet(
     onSelectWorkout: () -> Unit,
     onSelectFoodSearch: () -> Unit,
     onSelectDailyStatus: () -> Unit,
-    onAddWaterCup: () -> Unit
+    onAddWaterCup: () -> Unit,
+    recordDate: LocalDate = LocalDate.now()
 ) {
     QingLvBottomSheet(onDismissRequest = onDismiss) {
         Text(
@@ -97,7 +120,7 @@ fun QuickAddHubSheet(
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "按自己的节奏，记录今天的点滴变化",
+            text = "记录日期：${recordDateLabel(recordDate)}",
             fontSize = 13.sp,
             color = QingLvColors.InkMuted
         )
@@ -249,7 +272,8 @@ fun AddWeightSheet(
     weightUnit: WeightUnit,
     onToggleUnit: () -> Unit,
     onDismiss: () -> Unit,
-    onSave: (Float, String) -> Unit
+    onSave: (Float, String) -> Unit,
+    recordDate: LocalDate? = null
 ) {
     val focusManager = LocalFocusManager.current
     val seedKg = editing?.weightKg ?: initialWeightKg ?: 60.0f
@@ -300,6 +324,7 @@ fun AddWeightSheet(
             )
         }
 
+        RecordDateHint(recordDate)
         Spacer(modifier = Modifier.height(16.dp))
 
         Row(
@@ -375,7 +400,8 @@ fun AddWeightSheet(
 fun AddWorkoutSheet(
     editing: WorkoutEntry?,
     onDismiss: () -> Unit,
-    onSave: (String, WorkoutCategory, Int, Int, String) -> Unit
+    onSave: (String, WorkoutCategory, Int, Int, String) -> Unit,
+    recordDate: LocalDate? = null
 ) {
     val focusManager = LocalFocusManager.current
     var title by remember(editing) { mutableStateOf(editing?.title ?: "户外轻松慢跑") }
@@ -391,6 +417,7 @@ fun AddWorkoutSheet(
             fontWeight = FontWeight.Bold,
             color = QingLvColors.InkPrimary
         )
+        RecordDateHint(recordDate)
         Spacer(modifier = Modifier.height(14.dp))
 
         FlowRow(
@@ -475,7 +502,8 @@ fun AddMealSheet(
     editing: MealEntry?,
     initialMealType: MealType = MealType.LUNCH,
     onDismiss: () -> Unit,
-    onSave: (MealType, String, Int, Int, Int, Int) -> Unit
+    onSave: (MealType, String, Int, Int, Int, Int) -> Unit,
+    recordDate: LocalDate? = null
 ) {
     val focusManager = LocalFocusManager.current
     var mealType by remember(editing, initialMealType) { mutableStateOf(editing?.mealType ?: initialMealType) }
@@ -495,6 +523,7 @@ fun AddMealSheet(
             fontWeight = FontWeight.Bold,
             color = QingLvColors.InkPrimary
         )
+        RecordDateHint(recordDate)
         Spacer(modifier = Modifier.height(14.dp))
 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -650,11 +679,12 @@ fun DailyStatusSheet(
 
     QingLvBottomSheet(onDismissRequest = onDismiss) {
         Text(
-            text = "今日身体维度与状态",
+            text = "身体维度与状态",
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
             color = QingLvColors.InkPrimary
         )
+        RecordDateHint(runCatching { LocalDate.parse(currentStatus.date) }.getOrNull())
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = "全部选填，帮助你读懂身体变化的原因",
@@ -1345,10 +1375,12 @@ fun PrimaryLimeButton(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(52.dp)
-            .clip(RoundedCornerShape(28.dp))
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(16.dp))
             .background(if (enabled) QingLvColors.LimeAccent else QingLvColors.DividerLight)
-            .bounceClickable(enabled = enabled, pressedScale = 0.96f, onClick = onClick),
+            .bounceClickable(enabled = enabled, pressedScale = 0.96f, onClick = onClick)
+            .semantics { role = Role.Button }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(

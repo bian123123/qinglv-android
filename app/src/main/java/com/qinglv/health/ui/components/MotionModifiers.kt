@@ -3,6 +3,8 @@ package com.qinglv.health.ui.components
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -19,6 +21,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.progressSemantics
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -33,6 +37,8 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -72,6 +78,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
@@ -84,6 +94,12 @@ import androidx.compose.ui.window.DialogProperties
 import com.qinglv.health.data.MealType
 import com.qinglv.health.ui.theme.QingLvColors
 import java.time.LocalTime
+
+/** Shared short, interruptible transitions. Compose honors the platform animator duration scale. */
+object QingLvMotion {
+    fun <T> size(): FiniteAnimationSpec<T> = tween(260, easing = FastOutSlowInEasing)
+    fun <T> selection(): FiniteAnimationSpec<T> = tween(220, easing = FastOutSlowInEasing)
+}
 
 val LocalHapticsEnabled = staticCompositionLocalOf { true }
 
@@ -340,7 +356,8 @@ fun SoftInputField(
                 .clip(RoundedCornerShape(16.dp))
                 .background(QingLvColors.InputSurface)
                 .border(1.5.dp, borderColor, RoundedCornerShape(16.dp))
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .heightIn(min = 48.dp)
+                .padding(start = 14.dp, end = if (showClearButton && enabled) 0.dp else 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (leadingIcon != null) {
@@ -353,7 +370,7 @@ fun SoftInputField(
                 Spacer(modifier = Modifier.width(8.dp))
             }
             Box(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).padding(vertical = 12.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
                 if (value.isEmpty() && placeholder.isNotEmpty()) {
@@ -383,22 +400,19 @@ fun SoftInputField(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            if (showClearButton && value.isNotEmpty() && enabled) {
-                Spacer(modifier = Modifier.width(6.dp))
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(QingLvColors.DividerLight)
-                        .bounceClickable(pressedScale = 0.85f) { onValueChange("") },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
+            if (showClearButton && enabled) {
+                if (value.isNotEmpty()) {
+                    SoftIconButton(
+                        icon = Icons.Rounded.Close,
                         contentDescription = "清空",
                         tint = QingLvColors.InkSecondary,
-                        modifier = Modifier.size(13.dp)
+                        containerColor = QingLvColors.DividerLight,
+                        touchSize = 22.dp,
+                        iconSize = 13.dp,
+                        onClick = { onValueChange("") }
                     )
+                } else {
+                    Spacer(Modifier.width(48.dp))
                 }
             }
         }
@@ -417,20 +431,23 @@ fun SoftChip(
 ) {
     val bg by animateColorAsState(
         targetValue = if (selected) QingLvColors.VioletPrimary else QingLvColors.InputSurface,
-        animationSpec = tween(200),
+        animationSpec = QingLvMotion.selection(),
         label = "softChipBg"
     )
     val textColor by animateColorAsState(
         targetValue = if (selected) QingLvColors.OnVioletPrimary else QingLvColors.InkSecondary,
-        animationSpec = tween(200),
+        animationSpec = QingLvMotion.selection(),
         label = "softChipText"
     )
 
     Box(
         modifier = modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .semantics { this.selected = selected; role = Role.Button }
+            .bounceClickable(pressedScale = 0.92f, onClick = onClick)
+            .padding(vertical = 5.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(bg)
-            .bounceClickable(pressedScale = 0.92f, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -456,7 +473,7 @@ fun SoftSecondaryButton(
 ) {
     Box(
         modifier = modifier
-            .height(46.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(QingLvColors.InputSurface)
             .border(1.dp, QingLvColors.CardHairline, RoundedCornerShape(16.dp))
@@ -512,27 +529,42 @@ fun SoftSwitch(
         label = "softSwitchThumb"
     )
 
+    val source = remember { MutableInteractionSource() }
+    val haptics = LocalHapticFeedback.current
+    val hapticsEnabled = LocalHapticsEnabled.current
     Box(
         modifier = modifier
-            .width(48.dp)
-            .height(28.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(trackColor)
-            .bounceClickable(
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .toggleable(
+                value = checked,
                 enabled = enabled,
-                pressedScale = 0.94f,
-                onClick = { onCheckedChange(!checked) }
-            )
-            .padding(3.dp),
-        contentAlignment = Alignment.CenterStart
+                role = Role.Switch,
+                interactionSource = source,
+                indication = null,
+                onValueChange = {
+                    if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onCheckedChange(it)
+                }
+            ),
+        contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .offset(x = thumbOffset)
-                .size(22.dp)
-                .clip(CircleShape)
-                .background(Color.White)
-        )
+                .width(48.dp)
+                .height(28.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(trackColor)
+                .padding(3.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Box(
+                modifier = Modifier
+                    .offset(x = thumbOffset)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(Color.White)
+            )
+        }
     }
 }
 
@@ -596,7 +628,7 @@ fun QingLvDialog(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp)
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(QingLvColors.InputSurface)
                                 .bounceClickable(
@@ -629,7 +661,7 @@ fun QingLvDialog(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(46.dp)
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(16.dp))
                             .background(confirmBg)
                             .bounceClickable(
@@ -678,6 +710,7 @@ fun SoftProgressBar(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
+            .progressSemantics(progress.coerceIn(0f, 1f))
             .clip(shape)
             .background(trackColor)
     ) {
@@ -712,9 +745,12 @@ fun SoftTextAction(
     val resolvedBg = if (enabled) containerColor else containerColor.copy(alpha = 0.5f)
     Box(
         modifier = modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .semantics { role = Role.Button }
+            .bounceClickable(enabled = enabled, pressedScale = 0.92f, onClick = onClick)
+            .padding(vertical = 6.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(resolvedBg)
-            .bounceClickable(enabled = enabled, pressedScale = 0.92f, onClick = onClick)
             .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         contentAlignment = Alignment.Center
     ) {
@@ -729,7 +765,7 @@ fun SoftTextAction(
 }
 
 /**
- * Elastic circular icon button with comfortable 40dp touch target replacing raw Material IconButton.
+ * Elastic circular icon button with 48dp touch target and compact visual replacing raw Material IconButton.
  */
 @Composable
 fun SoftIconButton(
@@ -745,9 +781,8 @@ fun SoftIconButton(
 ) {
     Box(
         modifier = modifier
-            .size(touchSize)
-            .clip(CircleShape)
-            .background(containerColor)
+            .sizeIn(minWidth = maxOf(touchSize, 48.dp), minHeight = maxOf(touchSize, 48.dp))
+            .semantics { role = Role.Button }
             .bounceClickable(enabled = enabled, pressedScale = 0.86f, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -755,7 +790,11 @@ fun SoftIconButton(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = if (enabled) tint else QingLvColors.InkMuted.copy(alpha = 0.45f),
-            modifier = Modifier.size(iconSize)
+            modifier = Modifier
+                .size(touchSize)
+                .clip(CircleShape)
+                .background(containerColor)
+                .padding(((touchSize - iconSize) / 2).coerceAtLeast(0.dp))
         )
     }
 }
@@ -799,6 +838,7 @@ fun QingLvBottomSheet(
                     .fillMaxWidth()
                     .imePadding()
                     .navigationBarsPadding()
+                    .animateContentSize(QingLvMotion.size(), alignment = Alignment.TopStart)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = contentHorizontalPadding, vertical = 6.dp)
                     .padding(bottom = 22.dp),
@@ -809,7 +849,8 @@ fun QingLvBottomSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .imePadding()
-                    .navigationBarsPadding(),
+                    .navigationBarsPadding()
+                    .animateContentSize(QingLvMotion.size(), alignment = Alignment.TopStart),
                 content = content
             )
         }

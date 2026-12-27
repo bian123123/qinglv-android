@@ -115,8 +115,11 @@ data class HealthUiState(
     val weightUnit: WeightUnit
         get() = goals.weightUnit
 
+    val latestWeightEntry: WeightEntry?
+        get() = dayWeights.firstOrNull() ?: allWeights.lastOrNull { it.date <= selectedDate.toString() }
+
     val latestWeightKg: Float?
-        get() = dayWeights.firstOrNull()?.weightKg ?: allWeights.lastOrNull { it.date <= selectedDate.toString() }?.weightKg
+        get() = latestWeightEntry?.weightKg
 
     val totalCaloriesIn: Int
         get() = dayMeals.sumOf { it.calories }
@@ -287,8 +290,11 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         durationMinutes: Int,
         caloriesBurned: Int,
         note: String = ""
-    ) {
-        val dateStr = _uiState.value.selectedDate.format(dateFormatter)
+    ) = addWorkoutForDate(_uiState.value.selectedDate, title, category, durationMinutes, caloriesBurned, note)
+
+    fun addWorkoutForDate(date: LocalDate, title: String, category: WorkoutCategory,
+                         durationMinutes: Int, caloriesBurned: Int, note: String = "") {
+        val dateStr = date.format(dateFormatter)
         viewModelScope.launch(dataDispatcher) {
             repository.addWorkout(dateStr, title, category, durationMinutes, caloriesBurned, note)
             refreshSync(_uiState.value.selectedDate, _uiState.value.weekOffset)
@@ -326,16 +332,26 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         proteinG: Int = 0,
         carbsG: Int = 0,
         fatG: Int = 0
-    ) {
-        val dateStr = _uiState.value.selectedDate.format(dateFormatter)
+    ) = addMealForDate(_uiState.value.selectedDate, mealType, name, calories, proteinG, carbsG, fatG)
+
+    fun addMealForDate(date: LocalDate, mealType: MealType, name: String, calories: Int,
+                       proteinG: Int = 0, carbsG: Int = 0, fatG: Int = 0,
+                       onResult: (Boolean) -> Unit = {}) {
+        val dateStr = date.format(dateFormatter)
         viewModelScope.launch(dataDispatcher) {
-            repository.addMeal(dateStr, mealType, name, calories, proteinG, carbsG, fatG)
-            refreshSync(_uiState.value.selectedDate, _uiState.value.weekOffset)
+            val ok = runCatching {
+                repository.addMeal(dateStr, mealType, name, calories, proteinG, carbsG, fatG) > 0L
+            }.getOrDefault(false)
+            if (ok) runCatching { refreshSync(_uiState.value.selectedDate, _uiState.value.weekOffset) }
+            withContext(Dispatchers.Main) { onResult(ok) }
         }
     }
 
-    fun addMealCombo(combo: MealCombo, onResult: (Boolean) -> Unit = {}) {
-        val dateStr = _uiState.value.selectedDate.format(dateFormatter)
+    fun addMealCombo(combo: MealCombo, onResult: (Boolean) -> Unit = {}) =
+        addMealComboForDate(_uiState.value.selectedDate, combo, onResult)
+
+    fun addMealComboForDate(date: LocalDate, combo: MealCombo, onResult: (Boolean) -> Unit = {}) {
+        val dateStr = date.format(dateFormatter)
         viewModelScope.launch(dataDispatcher) {
             val ok = repository.addMealCombo(dateStr, combo)
             if (ok) refreshSync(_uiState.value.selectedDate, _uiState.value.weekOffset)
@@ -381,8 +397,11 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         sleepHours: Float?,
         moodTags: List<String>,
         note: String
-    ) {
-        val dateStr = _uiState.value.selectedDate.format(dateFormatter)
+    ) = saveDailyStatusForDate(_uiState.value.selectedDate, bodyFatPercent, waistCm, sleepHours, moodTags, note)
+
+    fun saveDailyStatusForDate(date: LocalDate, bodyFatPercent: Float?, waistCm: Float?, sleepHours: Float?,
+                               moodTags: List<String>, note: String) {
+        val dateStr = date.format(dateFormatter)
         viewModelScope.launch(dataDispatcher) {
             repository.saveDailyStatus(
                 DailyStatus(
@@ -437,8 +456,10 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
 
     // --- Water & Goals ---
 
-    fun adjustWater(delta: Int) {
-        val dateStr = _uiState.value.selectedDate.format(dateFormatter)
+    fun adjustWater(delta: Int) = adjustWaterForDate(_uiState.value.selectedDate, delta)
+
+    fun adjustWaterForDate(date: LocalDate, delta: Int) {
+        val dateStr = date.format(dateFormatter)
         viewModelScope.launch(dataDispatcher) {
             repository.adjustWaterCups(dateStr, delta)
             refreshSync(_uiState.value.selectedDate, _uiState.value.weekOffset)

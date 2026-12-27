@@ -259,7 +259,7 @@ fun ProfileScreen(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "纯本地离线存储，温柔守护你的健康隐私",
+                    text = "健康记录存于本机 · AI 估算需联网",
                     fontSize = 11.sp,
                     color = QingLvColors.InkMuted.copy(alpha = 0.8f)
                 )

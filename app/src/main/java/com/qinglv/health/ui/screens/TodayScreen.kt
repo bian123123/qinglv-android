@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -79,6 +80,8 @@ import com.qinglv.health.ui.HealthUiState
 import com.qinglv.health.ui.components.AnimatedCounterText
 import com.qinglv.health.ui.components.CleanCard
 import com.qinglv.health.ui.components.SoftIconButton
+import com.qinglv.health.ui.components.SoftTextAction
+import com.qinglv.health.ui.components.dietRecordDateLabel
 import com.qinglv.health.ui.components.SoftProgressBar
 import com.qinglv.health.ui.components.bounceClickable
 import com.qinglv.health.ui.components.mainTabBottomPadding
@@ -175,7 +178,7 @@ fun TodayScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (uiState.isTodaySelected) "今日健康记录" else "${uiState.selectedDate.monthValue}月${uiState.selectedDate.dayOfMonth}日记录",
+                    text = if (uiState.isTodaySelected) "今日健康记录" else "${dateText(uiState.selectedDate)}记录",
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     color = QingLvColors.InkPrimary
@@ -220,7 +223,7 @@ fun TodayScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = "这一天还没有记录",
+                            text = "暂无体重、运动或饮食记录",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = QingLvColors.InkPrimary
@@ -296,37 +299,29 @@ private fun TodayHeader(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "每天，好一点。",
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Bold,
+                color = QingLvColors.InkPrimary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "每天，好一点。",
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = QingLvColors.InkPrimary
+                    text = if (isToday) "${selectedDate.monthValue}月${selectedDate.dayOfMonth}日${chineseWeekdayFull(selectedDate.dayOfWeek)} · 按自己的节奏来"
+                        else "历史记录 · ${dateText(selectedDate)}",
+                    fontSize = 13.sp,
+                    color = if (isToday) QingLvColors.InkSecondary else QingLvColors.VioletPrimary,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 if (!isToday) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(QingLvColors.VioletSoft)
-                            .bounceClickable(pressedScale = 0.92f, onClick = onJumpToToday)
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            text = "回今天",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = QingLvColors.VioletPrimary
-                        )
-                    }
+                    SoftTextAction(
+                        text = "回今天",
+                        containerColor = QingLvColors.VioletSoft,
+                        onClick = onJumpToToday
+                    )
                 }
             }
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "${selectedDate.monthValue}月${selectedDate.dayOfMonth}日${chineseWeekdayFull(selectedDate.dayOfWeek)} · 按自己的节奏来",
-                fontSize = 13.sp,
-                color = QingLvColors.InkMuted
-            )
         }
 
         // Soft tinted notification bell button (no avatar, no pure-white card background)
@@ -338,7 +333,7 @@ private fun TodayHeader(
         }
         Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(48.dp)
                 .clip(RoundedCornerShape(15.dp))
                 .background(bellBg)
                 .border(1.dp, bellBorder, RoundedCornerShape(15.dp))
@@ -779,6 +774,11 @@ private fun HeroHealthCard(
         )
     )
     val overCalorieTarget = uiState.calorieExceeded > 0
+    val datePrefix = if (uiState.isTodaySelected) "今日" else "当日"
+    val latestEntry = uiState.latestWeightEntry
+    val priorWeightDate = latestEntry?.takeIf { it.date != uiState.selectedDate.toString() }?.let {
+        runCatching { LocalDate.parse(it.date) }.getOrNull()
+    }
     val warmAlertColor = Color(0xFFFFB07C)
     val calProgress = (uiState.totalCaloriesIn.toFloat() / uiState.goals.dailyCalorieTarget.coerceAtLeast(1)).coerceIn(0f, 1f)
     val exProgress = (uiState.totalExerciseMinutes.toFloat() / uiState.goals.dailyExerciseMinutesTarget.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -820,10 +820,10 @@ private fun HeroHealthCard(
             ) {
                 Text(
                     text = when {
-                        overCalorieTarget -> "净摄入超出目标 ${uiState.calorieExceeded} kcal"
+                        overCalorieTarget -> "${datePrefix}净摄入超出目标 ${uiState.calorieExceeded} kcal"
                         uiState.totalCaloriesBurned > 0 ->
-                            "净摄入 ${uiState.netCalories} · 还可吃 ${uiState.calorieRemaining} kcal"
-                        else -> "今日热量余量 ${uiState.calorieRemaining} kcal"
+                            "${datePrefix}净摄入 ${uiState.netCalories} · 参考余量 ${uiState.calorieRemaining} kcal"
+                        else -> "${datePrefix}热量余量 ${uiState.calorieRemaining} kcal"
                     },
                     fontSize = 12.sp,
                     color = if (overCalorieTarget) warmAlertColor else QingLvColors.LimeAccent,
@@ -840,7 +840,8 @@ private fun HeroHealthCard(
                 HeroMetric(
                     modifier = Modifier.weight(1f),
                     value = uiState.latestWeightKg?.let { WeightConverter.formatValue(it, uiState.weightUnit) } ?: "--",
-                    label = "体重 (${uiState.weightUnit.symbol})",
+                    label = if (priorWeightDate == null) "体重 (${uiState.weightUnit.symbol})" else "最近体重 (${uiState.weightUnit.symbol})",
+                    detail = priorWeightDate?.let { "${dateText(it)}测量" },
                     progress = null
                 )
                 HeroMetric(
@@ -863,15 +864,16 @@ private fun HeroHealthCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
-                    .clip(RoundedCornerShape(26.dp))
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(16.dp))
                     .background(QingLvColors.LimeAccent)
-                    .bounceClickable(pressedScale = 0.96f, onClick = onPrimaryActionClick),
+                    .bounceClickable(pressedScale = 0.96f, onClick = onPrimaryActionClick)
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "快速记录今日状态",
+                        text = if (uiState.isTodaySelected) "快速记录今日状态" else "补记 ${dateText(uiState.selectedDate)}状态",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = QingLvColors.InkOnLime
@@ -895,7 +897,8 @@ private fun HeroMetric(
     value: String,
     label: String,
     progress: Float?,
-    progressColor: Color = QingLvColors.LimeAccent
+    progressColor: Color = QingLvColors.LimeAccent,
+    detail: String? = null
 ) {
     Column(modifier = modifier) {
         AnimatedCounterText(
@@ -907,9 +910,12 @@ private fun HeroMetric(
         Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = label,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             color = QingLvColors.HeroSubtext
         )
+        detail?.let {
+            Text(it, fontSize = 11.sp, color = QingLvColors.HeroSubtext)
+        }
         if (progress != null) {
             Spacer(modifier = Modifier.height(7.dp))
             SoftProgressBar(
@@ -1192,3 +1198,5 @@ private fun chineseWeekdayShort(day: DayOfWeek): String = when (day) {
 }
 
 private fun chineseWeekdayFull(day: DayOfWeek): String = "星期${chineseWeekdayShort(day)}"
+
+private fun dateText(date: LocalDate): String = dietRecordDateLabel(date)

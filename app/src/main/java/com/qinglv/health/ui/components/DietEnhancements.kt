@@ -60,6 +60,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
 import java.util.UUID
 
 private data class DietLibraryRow(
@@ -88,7 +89,8 @@ fun EnhancedFoodLibrarySheet(
     onToggleFavorite: (FavoriteFood) -> Unit,
     onAddMeal: (MealType, String, Int, Int, Int, Int) -> Unit,
     onSwitchToCustom: (MealType) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    recordDate: LocalDate? = null
 ) {
     val context = LocalContext.current.applicationContext
     val repository = remember(context) { HealthRepository(context) }
@@ -177,6 +179,10 @@ fun EnhancedFoodLibrarySheet(
                             fontSize = 12.sp,
                             onClick = { editing = null; editCustom = true }
                         )
+                    }
+                    recordDate?.let {
+                        Text("记录到 ${dietRecordDateLabel(it)} · ${mealType.label}", fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold, color = QingLvColors.VioletPrimary)
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -294,6 +300,10 @@ fun EnhancedFoodLibrarySheet(
                                     ?: "请输入有效份量。",
                                 fontSize = 12.sp, color = QingLvColors.InkMuted
                             )
+                            recordDate?.let {
+                                Text("保存到 ${dietRecordDateLabel(it)} · ${mealType.label}", fontSize = 12.sp,
+                                    color = QingLvColors.VioletPrimary, fontWeight = FontWeight.Medium)
+                            }
                             PrimaryLimeButton(
                                 text = result?.let { "添加到${mealType.label} (+${it.calories} kcal)" } ?: "添加到${mealType.label}",
                                 enabled = result != null && !writing,
@@ -542,7 +552,7 @@ fun MealComboCard(
                 fontSize = 12.sp, color = QingLvColors.InkSecondary
             )
             Box(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(QingLvColors.VioletSoft)
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).background(QingLvColors.VioletSoft)
                     .bounceClickable(enabled = enabled, onClick = onAdd).padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
