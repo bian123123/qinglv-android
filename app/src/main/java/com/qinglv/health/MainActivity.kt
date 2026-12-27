@@ -21,6 +21,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -52,6 +53,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -154,6 +156,7 @@ import com.qinglv.health.ui.components.RemindersSheet
 import com.qinglv.health.ui.components.bounceClickable
 import com.qinglv.health.ui.components.defaultMealTypeForNow
 import com.qinglv.health.ui.components.dietRecordDateLabel
+import com.qinglv.health.ui.screens.AiSettingsScreen
 import com.qinglv.health.ui.screens.DietScreen
 import com.qinglv.health.ui.screens.OnboardingScreen
 import com.qinglv.health.ui.screens.ProfileScreen
@@ -285,9 +288,9 @@ private fun QingLvMainContent(
     val currentTab = BottomTab.entries[pagerState.currentPage]
     val hazeState = remember { HazeState() }
     var showSettingsPage by remember { mutableStateOf(false) }
+    var showAiSettingsPage by remember { mutableStateOf(false) }
     var activeSheet by remember { mutableStateOf<ActiveSheet>(ActiveSheet.None) }
     var showPrivacySettings by remember { mutableStateOf(false) }
-    var showDeepSeekSettings by remember { mutableStateOf(false) }
     var deepSeekKeyVersion by remember { mutableIntStateOf(0) }
     var showBackupChoice by remember { mutableStateOf(false) }
     var showExportPassword by remember { mutableStateOf(false) }
@@ -324,8 +327,10 @@ private fun QingLvMainContent(
         }
     }
 
-    BackHandler(enabled = showSettingsPage) {
-        showSettingsPage = false
+    val inSecondaryPage = showSettingsPage || showAiSettingsPage
+    BackHandler(enabled = inSecondaryPage) {
+        if (showAiSettingsPage) showAiSettingsPage = false
+        else showSettingsPage = false
     }
 
     LaunchedEffect(widgetAction, uiState.selectedDate, privacyLocked) {
@@ -336,11 +341,13 @@ private fun QingLvMainContent(
         }
         when (widgetAction) {
             QingLvWidgetProvider.ACTION_QUICK_ADD -> {
+                showAiSettingsPage = false
                 showSettingsPage = false
                 viewModel.jumpToToday(); navigateToTab(BottomTab.TODAY); activeSheet = ActiveSheet.QuickHub(LocalDate.now())
                 onWidgetActionConsumed()
             }
             QingLvWidgetProvider.ACTION_WEIGHT -> {
+                showAiSettingsPage = false
                 showSettingsPage = false
                 viewModel.jumpToToday(); navigateToTab(BottomTab.TODAY); activeSheet = ActiveSheet.WeightEditor(null, LocalDate.now())
                 onWidgetActionConsumed()
@@ -485,13 +492,6 @@ private fun QingLvMainContent(
 
     if (!privacyLocked) {
     if (showPrivacySettings) PrivacySettingsDialog(onDismiss = { showPrivacySettings = false })
-    if (showDeepSeekSettings) DeepSeekSettingsDialog(
-        onDismiss = { showDeepSeekSettings = false },
-        onSaved = { msg ->
-            deepSeekKeyVersion++
-            showInfoSnackbar(msg)
-        }
-    )
     if (showBackupChoice) com.qinglv.health.ui.components.QingLvDialog(
         onDismissRequest = { if (!backupBusy) showBackupChoice = false },
         title = "选择备份方式",
@@ -581,13 +581,18 @@ private fun QingLvMainContent(
         ) {
             AmbientBlurBackground()
 
+            val secondaryPageLevel = when {
+                showAiSettingsPage -> 2
+                showSettingsPage -> 1
+                else -> 0
+            }
             AnimatedContent(
-                targetState = showSettingsPage,
+                targetState = secondaryPageLevel,
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding(),
                 transitionSpec = {
-                    if (targetState) {
+                    if (targetState > initialState) {
                         (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
                             slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 4 })
                             .togetherWith(
@@ -604,8 +609,16 @@ private fun QingLvMainContent(
                     }
                 },
                 label = "secondaryPageTransition"
-            ) { inSettings ->
-                if (inSettings) {
+            ) { pageLevel ->
+                if (pageLevel == 2) {
+                    AiSettingsScreen(
+                        onBack = { showAiSettingsPage = false },
+                        onConfigChanged = { msg ->
+                            deepSeekKeyVersion++
+                            showInfoSnackbar(msg)
+                        }
+                    )
+                } else if (pageLevel == 1) {
                     SettingsScreen(
                         uiState = uiState,
                         onBack = { showSettingsPage = false },
@@ -617,7 +630,7 @@ private fun QingLvMainContent(
                             }
                         },
                         deepSeekKeyVersion = deepSeekKeyVersion,
-                        onOpenDeepSeek = { showDeepSeekSettings = true },
+                        onOpenDeepSeek = { showAiSettingsPage = true },
                         onOpenPrivacy = { showPrivacySettings = true },
                         onOpenReminders = { activeSheet = ActiveSheet.RemindersManager },
                         onExportBackup = { showBackupChoice = true },
@@ -807,7 +820,6 @@ private fun QingLvMainContent(
 
                                 BottomTab.TRENDS -> TrendsScreen(
                                     uiState = uiState,
-                                    onToggleWeightUnit = viewModel::toggleWeightUnit,
                                     onAddWeight = { activeSheet = ActiveSheet.WeightEditor(null, LocalDate.now()) },
                                     onEditWeight = { activeSheet = ActiveSheet.WeightEditor(it) },
                                     onDeleteWeight = { entry ->
@@ -831,31 +843,60 @@ private fun QingLvMainContent(
             }
         }
 
-        // Bottom overlay: Snackbar (always available) + floating Gaussian-blurred capsule tab bar (main tabs only)
-        Column(
+        // Bottom overlay: floating Gaussian-blurred capsule tab bar + smooth content-wrapped toast
+        Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .then(
-                    if (!showSettingsPage) {
-                        Modifier.background(
+        ) {
+            AnimatedVisibility(
+                visible = !inSecondaryPage,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth(),
+                enter = fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                    slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 2 },
+                exit = fadeOut(tween(160, easing = FastOutSlowInEasing)) +
+                    slideOutVertically(tween(200, easing = FastOutSlowInEasing)) { it / 2 }
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
                             Brush.verticalGradient(
                                 0.0f to Color.Transparent,
                                 0.72f to QingLvColors.Background.copy(alpha = 0.08f),
                                 1.0f to QingLvColors.Background.copy(alpha = 0.24f)
                             )
                         )
-                    } else {
-                        Modifier
-                    }
-                )
-                .navigationBarsPadding()
-                .padding(start = 20.dp, end = 20.dp, top = if (showSettingsPage) 0.dp else 12.dp, bottom = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+                        .navigationBarsPadding()
+                        .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    FloatingCapsuleTabBar(
+                        pagerState = pagerState,
+                        hazeState = hazeState,
+                        onSelectTab = ::navigateToTab
+                    )
+                }
+            }
+
+            val snackbarBottomPadding by animateDpAsState(
+                targetValue = if (inSecondaryPage) 14.dp else 82.dp,
+                animationSpec = spring(
+                    dampingRatio = 0.86f,
+                    stiffness = 380f
+                ),
+                label = "snackbarBottomClearance"
+            )
+
             SnackbarHost(
                 hostState = snackbarHostState,
-                modifier = Modifier.padding(bottom = if (showSettingsPage) 4.dp else 14.dp)
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(start = 24.dp, end = 24.dp, bottom = snackbarBottomPadding)
             ) { data ->
                 val isDark = QingLvColors.isDark
                 val toastBg = if (isDark) Color(0xFFF4F1FC) else Color(0xFF1F1A30)
@@ -865,59 +906,59 @@ private fun QingLvMainContent(
                 val actionBg = if (isDark) QingLvColors.PlumHeroStart else QingLvColors.LimeAccent
                 val actionTextColor = if (isDark) QingLvColors.LimeAccent else QingLvColors.InkOnLime
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(toastBg)
-                        .border(1.dp, toastBorder, RoundedCornerShape(20.dp))
-                        .padding(horizontal = 16.dp, vertical = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
+                    Row(
                         modifier = Modifier
-                            .size(8.dp)
-                            .clip(androidx.compose.foundation.shape.CircleShape)
-                            .background(dotColor)
-                    )
-                    Text(
-                        text = data.visuals.message,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = toastTextColor,
-                        modifier = Modifier.weight(1f)
-                    )
-                    data.visuals.actionLabel?.let { actionLabel ->
+                            .wrapContentWidth()
+                            .shadow(
+                                elevation = 8.dp,
+                                shape = RoundedCornerShape(50),
+                                ambientColor = Color.Black.copy(alpha = 0.14f),
+                                spotColor = Color.Black.copy(alpha = 0.16f)
+                            )
+                            .clip(RoundedCornerShape(50))
+                            .background(toastBg)
+                            .border(1.dp, toastBorder, RoundedCornerShape(50))
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally)
+                    ) {
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(actionBg)
-                                .bounceClickable(pressedScale = 0.94f) { data.performAction() }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = actionLabel,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = actionTextColor
-                            )
+                                .size(7.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(dotColor)
+                        )
+                        Text(
+                            text = data.visuals.message,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = toastTextColor,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        data.visuals.actionLabel?.let { actionLabel ->
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(actionBg)
+                                    .bounceClickable(pressedScale = 0.94f) { data.performAction() }
+                                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = actionLabel,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = actionTextColor
+                                )
+                            }
                         }
                     }
                 }
-            }
-
-            AnimatedVisibility(
-                visible = !showSettingsPage,
-                enter = fadeIn(tween(220)) + slideInVertically(tween(240)) { it / 2 },
-                exit = fadeOut(tween(160)) + slideOutVertically(tween(180)) { it / 2 }
-            ) {
-                FloatingCapsuleTabBar(
-                    pagerState = pagerState,
-                    hazeState = hazeState,
-                    onSelectTab = ::navigateToTab
-                )
             }
         }
     }
@@ -1008,7 +1049,10 @@ private fun QingLvMainContent(
                     showInfoSnackbar(if (ok) "已记录到 ${dietRecordDateLabel(sheet.recordDate)} · ${mealType.label}" else "保存失败，请重试")
                 }
             },
-            onOpenSettings = { showDeepSeekSettings = true },
+            onOpenSettings = {
+                activeSheet = ActiveSheet.None
+                showAiSettingsPage = true
+            },
             onDismiss = { activeSheet = ActiveSheet.None }
         )
 
@@ -1016,6 +1060,7 @@ private fun QingLvMainContent(
             currentStatus = if (uiState.dayStatus.date == sheet.recordDate.toString()) uiState.dayStatus
                 else uiState.allDailyStatuses.firstOrNull { it.date == sheet.recordDate.toString() }
                     ?: DailyStatus(date = sheet.recordDate.toString()),
+            gender = uiState.goals.gender,
             onDismiss = { activeSheet = ActiveSheet.None },
             onSave = { bodyFat, waist, sleep, tags, note ->
                 viewModel.saveDailyStatusForDate(sheet.recordDate, bodyFat, waist, sleep, tags, note)
@@ -1044,6 +1089,7 @@ private fun QingLvMainContent(
 
         is ActiveSheet.GoalsSettings -> GoalsSettingsSheet(
             currentGoals = uiState.goals,
+            latestWeightKg = uiState.latestWeightKg,
             onDismiss = { activeSheet = ActiveSheet.None },
             onSave = viewModel::updateGoals
         )

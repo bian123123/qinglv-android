@@ -55,6 +55,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.qinglv.health.data.AiAssistantStore
 import com.qinglv.health.data.AiMealEstimate
 import com.qinglv.health.data.DeepSeekClient
 import com.qinglv.health.data.DeepSeekSettings
@@ -244,7 +245,8 @@ fun AiMealEstimateSheet(
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val busy = loading || encodingImage
-    val configured = DeepSeekSettings.isConfigured(context)
+    val activeTarget = AiAssistantStore.resolveTarget(context, needsVision = !selectedImageBase64.isNullOrBlank())
+    val configured = activeTarget != null
 
     fun invalidateEstimate() {
         estimate = null
@@ -261,8 +263,9 @@ fun AiMealEstimateSheet(
             invalidateEstimate()
             scope.launch {
                 try {
+                    val maxSide = AiAssistantStore.load(context).limits.maxImageSizePx
                     val encoded = withContext(Dispatchers.IO) {
-                        encodeImageUriToJpegBase64(context, uri)
+                        encodeImageUriToJpegBase64(context, uri, maxSide = maxSide)
                     }
                     selectedImageBitmap = encoded.first
                     selectedImageBase64 = encoded.second
@@ -286,9 +289,15 @@ fun AiMealEstimateSheet(
         (description.isNotBlank() || !selectedImageBase64.isNullOrBlank())
 
     fun runEstimate() {
-        val currentKey = DeepSeekSettings.getApiKey(context)
-        if (currentKey.isBlank()) {
-            errorMessage = "尚未配置 DeepSeek API Key"
+        val hasImg = !selectedImageBase64.isNullOrBlank()
+        val target = AiAssistantStore.resolveTarget(context, needsVision = hasImg)
+        if (target == null) {
+            errorMessage = "尚未配置默认模型或 API Key，请先前往 AI 辅助设置"
+            return
+        }
+        if (AiAssistantStore.isDailyLimitReached(context)) {
+            val limit = AiAssistantStore.load(context).limits.dailyRequestLimit
+            errorMessage = "已达今日最大调用上限（$limit 次），可在设置 → AI 辅助中调整"
             return
         }
         if (loading || encodingImage || !canEstimate) return
@@ -297,10 +306,10 @@ fun AiMealEstimateSheet(
         errorMessage = null
         estimate = null
         scope.launch {
+            AiAssistantStore.incrementTodayUsage(context)
             val result = DeepSeekClient.estimateMeal(
-                apiKey = currentKey,
+                target = target,
                 mealDescription = description,
-                model = DeepSeekSettings.getModel(context),
                 imageBase64Jpeg = selectedImageBase64
             )
             loading = false
@@ -329,20 +338,37 @@ fun AiMealEstimateSheet(
                 )
             }
             Spacer(modifier = Modifier.width(10.dp))
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "DeepSeek 估算热量",
+                    text = "AI 估算",
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     color = QingLvColors.InkPrimary
                 )
                 Text(
-                    text = if (recordDate != null) "${dietRecordDateLabel(recordDate)} · AI 估算仅供参考"
-                    else "输入文字或食物照片 · AI 估算仅供参考",
+                    text = buildString {
+                        if (activeTarget != null) {
+                            append("${activeTarget.providerName} · ${activeTarget.modelDisplayName}")
+                        } else if (recordDate != null) {
+                            append(dietRecordDateLabel(recordDate))
+                        } else {
+                            append("输入文字或食物照片")
+                        }
+                        append(" · 仅供参考")
+                    },
                     fontSize = 12.sp,
-                    color = QingLvColors.InkMuted
+                    color = QingLvColors.InkMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
+            SoftTextAction(
+                text = "切换模型",
+                containerColor = QingLvColors.InputSurface,
+                contentColor = QingLvColors.InkSecondary,
+                fontSize = 11.sp,
+                onClick = onOpenSettings
+            )
         }
 
         if (!configured) {
@@ -594,7 +620,7 @@ fun AiMealEstimateSheet(
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = if (previewBitmap != null) "正在识别图片并估算热量…" else "DeepSeek 正在估算热量与营养素…",
+                    text = if (previewBitmap != null) "正在识别图片并估算热量…" else "AI 正在估算热量与营养素…",
                     fontSize = 13.sp,
                     color = QingLvColors.InkSecondary
                 )

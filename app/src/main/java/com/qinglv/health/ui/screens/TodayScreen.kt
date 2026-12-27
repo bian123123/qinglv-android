@@ -481,37 +481,20 @@ private fun TodayCalendarSection(
                         )
                     )
                     // Segmented Week / Month toggle
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(QingLvColors.InputSurface)
-                            .padding(2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        listOf("周" to false, "月" to true).forEach { (label, monthMode) ->
-                            val active = isMonthView == monthMode
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (active) QingLvColors.VioletPrimary else Color.Transparent)
-                                    .bounceClickable(pressedScale = 0.92f) {
-                                        if (monthMode && !isMonthView) {
-                                            displayedMonth = YearMonth.from(selectedDate)
-                                        }
-                                        isMonthView = monthMode
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 3.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (active) QingLvColors.OnVioletPrimary else QingLvColors.InkSecondary
-                                )
+                    com.qinglv.health.ui.components.SoftSegmentedControl(
+                        labels = listOf("周", "月"),
+                        selectedIndex = if (isMonthView) 1 else 0,
+                        onSelect = { idx ->
+                            val monthMode = idx == 1
+                            if (monthMode && !isMonthView) {
+                                displayedMonth = YearMonth.from(selectedDate)
                             }
-                        }
-                    }
+                            isMonthView = monthMode
+                        },
+                        modifier = Modifier.width(74.dp),
+                        height = 28.dp,
+                        fontSize = 11.sp
+                    )
                 }
 
                 Row(

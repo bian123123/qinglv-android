@@ -127,11 +127,23 @@ fun ProfileScreen(
                                 color = Color.White
                             )
                             Spacer(modifier = Modifier.height(4.dp))
+                            val profileTags = buildList {
+                                if (goals.gender != com.qinglv.health.data.Gender.UNSPECIFIED) {
+                                    add(goals.gender.label)
+                                }
+                                uiState.ageYears?.let { add("${it}岁") }
+                            }
                             Text(
-                                text = if (uiState.totalLoggedDays > 0) {
-                                    "已坚持记录 ${uiState.totalLoggedDays} 天 · 每天好一点"
-                                } else {
-                                    "点击更换头像与昵称 · 开启轻律生活"
+                                text = buildString {
+                                    if (profileTags.isNotEmpty()) {
+                                        append(profileTags.joinToString(" · "))
+                                        append(" · ")
+                                    }
+                                    if (uiState.totalLoggedDays > 0) {
+                                        append("已坚持记录 ${uiState.totalLoggedDays} 天")
+                                    } else {
+                                        append("点击更换头像与昵称")
+                                    }
                                 },
                                 fontSize = 12.sp,
                                 color = QingLvColors.HeroSubtext
@@ -171,7 +183,7 @@ fun ProfileScreen(
                             modifier = Modifier.weight(1f)
                         )
                         HeroProfilePill(
-                            label = "BMI",
+                            label = uiState.bmi?.let { "BMI · ${com.qinglv.health.data.BodyMetrics.bmiShortStatus(it)}" } ?: "BMI",
                             value = uiState.bmi?.let { String.format(Locale.US, "%.1f", it) } ?: "--",
                             modifier = Modifier.weight(1f)
                         )
@@ -211,12 +223,20 @@ fun ProfileScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
+                    val goalsSubtitle = buildString {
+                        append("热量 ${goals.dailyCalorieTarget} kcal · 运动 ${goals.dailyExerciseMinutesTarget} 分 · 饮水 ${goals.dailyWaterCupsTarget} 杯")
+                        val bmrVal = uiState.bmr
+                        val tdeeVal = uiState.tdee
+                        if (bmrVal != null && tdeeVal != null) {
+                            append("\n基础代谢 $bmrVal · 日耗约 $tdeeVal kcal")
+                        }
+                    }
                     ProfileMenuRow(
                         icon = Icons.Rounded.Flag,
                         iconBg = QingLvColors.VioletSoft,
                         iconTint = QingLvColors.VioletPrimary,
-                        title = "我的健康目标",
-                        subtitle = "热量 ${goals.dailyCalorieTarget} kcal · 运动 ${goals.dailyExerciseMinutesTarget} 分 · 饮水 ${goals.dailyWaterCupsTarget} 杯",
+                        title = "我的健康目标与档案",
+                        subtitle = goalsSubtitle,
                         onClick = onOpenGoals
                     )
                     HorizontalDivider(color = QingLvColors.DividerLight)

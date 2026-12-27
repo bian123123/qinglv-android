@@ -158,6 +158,11 @@ fun DietScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
+            val canGoNext = uiState.selectedDate.isBefore(today)
+            val weekdayLabel = when (uiState.selectedDate.dayOfWeek.value) {
+                1 -> "周一"; 2 -> "周二"; 3 -> "周三"; 4 -> "周四"
+                5 -> "周五"; 6 -> "周六"; else -> "周日"
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -171,91 +176,95 @@ fun DietScreen(
                         color = QingLvColors.InkPrimary
                     )
                     Text(
-                        text = if (uiState.isTodaySelected) "今日饮食记录 · 热量与营养素参考"
-                        else "${dateLabel}饮食记录 · 历史日期",
+                        text = if (uiState.isTodaySelected) {
+                            "${today.monthValue}月${today.dayOfMonth}日 · $weekdayLabel"
+                        } else {
+                            "$dateLabel · $weekdayLabel · 点日期回今天"
+                        },
                         fontSize = 12.sp,
                         color = if (uiState.isTodaySelected) QingLvColors.InkMuted else QingLvColors.VioletPrimary
                     )
                 }
-            }
-        }
 
-        // Compact Date Switcher inside DietScreen so users can browse past days directly
-        item {
-            val canGoNext = uiState.selectedDate.isBefore(today)
-            val weekdayLabel = when (uiState.selectedDate.dayOfWeek.value) {
-                1 -> "周一"; 2 -> "周二"; 3 -> "周三"; 4 -> "周四"
-                5 -> "周五"; 6 -> "周六"; else -> "周日"
-            }
-            CleanCard(
-                cornerRadius = 16.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
+                Spacer(modifier = Modifier.width(10.dp))
+
+                // Sleek top-right date switcher capsule
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 5.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(QingLvColors.CardSurface)
+                        .border(0.8.dp, QingLvColors.CardHairline, RoundedCornerShape(50))
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    SoftIconButton(
-                        icon = Icons.Rounded.ChevronLeft,
-                        contentDescription = "前一天",
-                        tint = QingLvColors.InkSecondary,
-                        iconSize = 19.dp,
-                        onClick = { onSelectDate(uiState.selectedDate.minusDays(1)) }
-                    )
-
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .bounceClickable(pressedScale = 0.88f) {
+                                onSelectDate(uiState.selectedDate.minusDays(1))
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "$dateLabel · $weekdayLabel",
-                            style = TextStyle(
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = QingLvColors.InkPrimary,
-                                fontFeatureSettings = "tnum"
-                            )
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronLeft,
+                            contentDescription = "前一天",
+                            tint = QingLvColors.InkSecondary,
+                            modifier = Modifier.size(18.dp)
                         )
-                        if (uiState.isTodaySelected) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(QingLvColors.VioletSoft)
-                                    .padding(horizontal = 7.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = "今天",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = QingLvColors.VioletPrimary
-                                )
-                            }
-                        } else {
-                            SoftTextAction(
-                                text = "回今天",
-                                containerColor = QingLvColors.VioletSoft,
-                                contentColor = QingLvColors.VioletPrimary,
-                                fontSize = 10.sp,
-                                horizontalPadding = 8.dp,
-                                verticalPadding = 2.dp,
-                                onClick = { onSelectDate(today) }
-                            )
-                        }
                     }
 
-                    SoftIconButton(
-                        icon = Icons.Rounded.ChevronRight,
-                        contentDescription = "后一天",
-                        enabled = canGoNext,
-                        tint = if (canGoNext) QingLvColors.InkSecondary else QingLvColors.DividerLight,
-                        iconSize = 19.dp,
-                        onClick = {
-                            if (canGoNext) onSelectDate(uiState.selectedDate.plusDays(1))
-                        }
-                    )
+                    Box(
+                        modifier = Modifier
+                            .height(28.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                if (uiState.isTodaySelected) Color.Transparent
+                                else QingLvColors.VioletSoft
+                            )
+                            .bounceClickable(
+                                enabled = !uiState.isTodaySelected,
+                                pressedScale = 0.94f
+                            ) {
+                                onSelectDate(today)
+                            }
+                            .padding(horizontal = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (uiState.isTodaySelected) "今天"
+                            else "${uiState.selectedDate.monthValue}/${uiState.selectedDate.dayOfMonth}",
+                            style = TextStyle(
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (uiState.isTodaySelected) QingLvColors.InkPrimary else QingLvColors.VioletPrimary,
+                                fontFeatureSettings = "tnum"
+                            ),
+                            maxLines = 1
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .bounceClickable(
+                                enabled = canGoNext,
+                                pressedScale = 0.88f
+                            ) {
+                                if (canGoNext) onSelectDate(uiState.selectedDate.plusDays(1))
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = "后一天",
+                            tint = if (canGoNext) QingLvColors.InkSecondary else QingLvColors.InkMuted.copy(alpha = 0.32f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
@@ -385,14 +394,17 @@ fun DietScreen(
                             Modifier.padding(bottom = 8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf("收藏", "最近吃过", "常用组合").forEachIndexed { index, label ->
-                                    SoftChip(label, quickTab == index, onClick = {
-                                        quickTab = index
-                                        quickFeedback = null
-                                    })
-                                }
-                            }
+                            com.qinglv.health.ui.components.SoftSegmentedControl(
+                                labels = listOf("收藏", "最近吃过", "常用组合"),
+                                selectedIndex = quickTab,
+                                onSelect = { index ->
+                                    quickTab = index
+                                    quickFeedback = null
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                                height = 36.dp,
+                                fontSize = 12.sp
+                            )
                             if (quickTab != 2) {
                                 Text(
                                     "复录到 $dateLabel · ${quickMeal.label}",

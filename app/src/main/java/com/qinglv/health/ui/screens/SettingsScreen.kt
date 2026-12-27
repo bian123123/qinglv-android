@@ -23,7 +23,9 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MonitorWeight
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.Vibration
@@ -48,7 +50,8 @@ import com.qinglv.health.data.UpdateState
 import com.qinglv.health.data.WeightUnit
 import com.qinglv.health.ui.HealthUiState
 import com.qinglv.health.ui.components.CleanCard
-import com.qinglv.health.ui.components.SoftChip
+import com.qinglv.health.ui.components.SoftSegmentedControl
+import com.qinglv.health.ui.components.SoftSwitch
 import com.qinglv.health.ui.components.bounceClickable
 import com.qinglv.health.ui.theme.QingLvColors
 
@@ -111,56 +114,7 @@ fun SettingsScreen(
             }
         }
 
-        // Interaction & Haptics Section
-        item {
-            CleanCard(
-                cornerRadius = 24.dp,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(QingLvColors.VioletSoft),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Vibration,
-                            contentDescription = null,
-                            tint = QingLvColors.VioletPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "触感震动反馈",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = QingLvColors.InkPrimary
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = if (goals.hapticsEnabled) "已开启 · 点击按钮、滑动图表与跟练切换轻震" else "已关闭 · 静音无震动交互",
-                            fontSize = 12.sp,
-                            color = QingLvColors.InkMuted
-                        )
-                    }
-                    com.qinglv.health.ui.components.SoftSwitch(
-                        checked = goals.hapticsEnabled,
-                        onCheckedChange = onToggleHaptics
-                    )
-                }
-            }
-        }
-
-        // Appearance & Unit Section
+        // General Preferences Section (Haptics, Appearance, Weight Unit) — unified row layout
         item {
             CleanCard(
                 cornerRadius = 24.dp,
@@ -169,56 +123,68 @@ fun SettingsScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
-                    Column {
-                        Text(
-                            text = "外观主题",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = QingLvColors.InkPrimary
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            ThemeMode.entries.forEach { mode ->
-                                SoftChip(
-                                    label = mode.label,
-                                    selected = mode == goals.themeMode,
-                                    onClick = { onSelectThemeMode(mode) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
+                    SettingsControlRow(
+                        icon = Icons.Rounded.Vibration,
+                        iconBg = QingLvColors.VioletSoft,
+                        iconTint = QingLvColors.VioletPrimary,
+                        title = "触感震动反馈",
+                        subtitle = if (goals.hapticsEnabled) "按钮与切换轻震反馈" else "静音无震动交互",
+                        trailing = {
+                            SoftSwitch(
+                                checked = goals.hapticsEnabled,
+                                onCheckedChange = onToggleHaptics
+                            )
                         }
-                    }
-
+                    )
                     HorizontalDivider(color = QingLvColors.DividerLight)
 
-                    Column {
-                        Text(
-                            text = "全局体重单位",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = QingLvColors.InkPrimary
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            WeightUnit.entries.forEach { unit ->
-                                SoftChip(
-                                    label = unit.label,
-                                    selected = unit == goals.weightUnit,
-                                    onClick = { onSelectWeightUnit(unit) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
+                    val themeModes = ThemeMode.entries
+                    val themeShortLabels = themeModes.map { mode ->
+                        when (mode) {
+                            ThemeMode.SYSTEM -> "自动"
+                            ThemeMode.LIGHT -> "浅色"
+                            ThemeMode.DARK -> "深色"
                         }
                     }
+                    SettingsControlRow(
+                        icon = Icons.Rounded.Palette,
+                        iconBg = QingLvColors.SkySoft,
+                        iconTint = QingLvColors.SkyInk,
+                        title = "外观主题",
+                        subtitle = goals.themeMode.label,
+                        trailing = {
+                            SoftSegmentedControl(
+                                labels = themeShortLabels,
+                                selectedIndex = themeModes.indexOf(goals.themeMode).coerceAtLeast(0),
+                                onSelect = { idx -> onSelectThemeMode(themeModes[idx]) },
+                                modifier = Modifier.width(146.dp),
+                                height = 34.dp,
+                                fontSize = 12.sp
+                            )
+                        }
+                    )
+                    HorizontalDivider(color = QingLvColors.DividerLight)
+
+                    val weightUnits = WeightUnit.entries
+                    SettingsControlRow(
+                        icon = Icons.Rounded.MonitorWeight,
+                        iconBg = QingLvColors.MintSoft,
+                        iconTint = QingLvColors.MintInk,
+                        title = "全局体重单位",
+                        subtitle = goals.weightUnit.label,
+                        trailing = {
+                            SoftSegmentedControl(
+                                labels = weightUnits.map { it.symbol },
+                                selectedIndex = weightUnits.indexOf(goals.weightUnit).coerceAtLeast(0),
+                                onSelect = { idx -> onSelectWeightUnit(weightUnits[idx]) },
+                                modifier = Modifier.width(102.dp),
+                                height = 34.dp,
+                                fontSize = 12.sp
+                            )
+                        }
+                    )
                 }
             }
         }
@@ -238,11 +204,11 @@ fun SettingsScreen(
                         icon = Icons.Rounded.AutoAwesome,
                         iconBg = QingLvColors.VioletSoft,
                         iconTint = QingLvColors.VioletPrimary,
-                        title = "DeepSeek 智能估算",
-                        subtitle = if (deepSeekKey.isNotBlank()) {
-                            "已配置 · ${DeepSeekSettings.maskedKey(deepSeekKey)}（仅存本机）"
+                        title = "AI 辅助设置",
+                        subtitle = if (deepSeekKeyVersion >= 0) {
+                            com.qinglv.health.data.AiAssistantStore.summarySubtitle(context)
                         } else {
-                            "填入自己的 API Key，饮食页可 AI 算热量"
+                            "配置模型供应商、模型参数、调用限制与默认模型"
                         },
                         onClick = onOpenDeepSeek
                     )
@@ -369,6 +335,54 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SettingsControlRow(
+    icon: ImageVector,
+    iconBg: Color,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    trailing: @Composable () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(iconBg),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = QingLvColors.InkPrimary
+            )
+            Text(
+                text = subtitle,
+                fontSize = 12.sp,
+                color = QingLvColors.InkMuted
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        trailing()
     }
 }
 

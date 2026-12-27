@@ -43,6 +43,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.qinglv.health.data.ActivityLevel
+import com.qinglv.health.data.BodyMetrics
+import com.qinglv.health.data.Gender
 import com.qinglv.health.data.ThemeMode
 import com.qinglv.health.data.UserGoals
 import com.qinglv.health.data.WeightConverter
@@ -52,6 +55,7 @@ import com.qinglv.health.ui.components.AvatarBadge
 import com.qinglv.health.ui.components.AvatarPresets
 import com.qinglv.health.ui.components.CleanCard
 import com.qinglv.health.ui.components.PrimaryLimeButton
+import com.qinglv.health.ui.components.SoftChip
 import com.qinglv.health.ui.components.SoftInputField
 import com.qinglv.health.ui.components.SoftSecondaryButton
 import com.qinglv.health.ui.components.bounceClickable
@@ -67,6 +71,9 @@ fun OnboardingScreen(
     var weightUnit by remember { mutableStateOf(WeightUnit.KG) }
     var avatarId by remember { mutableStateOf("sprout") }
     var nickname by remember { mutableStateOf("轻律伙伴") }
+    var gender by remember { mutableStateOf(Gender.UNSPECIFIED) }
+    var birthYearText by remember { mutableStateOf("") }
+    var activityLevel by remember { mutableStateOf(ActivityLevel.LIGHT) }
     var heightText by remember { mutableStateOf("168") }
     var currentWeightText by remember { mutableStateOf("60.0") }
     var targetWeightText by remember { mutableStateOf("56.0") }
@@ -80,13 +87,15 @@ fun OnboardingScreen(
         val tgtDisplay = targetWeightText.toFloatOrNull()
         val curKg = curDisplay?.let { WeightConverter.displayToKg(it, weightUnit) } ?: 60f
         val tgtKg = tgtDisplay?.let { WeightConverter.displayToKg(it, weightUnit) } ?: curKg
-        val maintenance = (10f * curKg + 6.25f * h - 140f) * 1.32f
-        val delta = when {
-            tgtKg < curKg - 0.5f -> -280f
-            tgtKg > curKg + 0.5f -> 220f
-            else -> 0f
-        }
-        val recommended = (((maintenance + delta) / 50f).roundToInt() * 50).coerceIn(1200, 3200)
+        val age = BodyMetrics.ageFromBirthYear(birthYearText.toIntOrNull()) ?: BodyMetrics.DEFAULT_ESTIMATE_AGE
+        val recommended = BodyMetrics.recommendedCalories(
+            currentWeightKg = curKg,
+            targetWeightKg = tgtKg,
+            heightCm = h,
+            gender = gender,
+            ageYears = age,
+            activityLevel = activityLevel
+        )
         calorieTargetText = recommended.toString()
     }
 
@@ -316,52 +325,113 @@ fun OnboardingScreen(
                                 modifier = Modifier.padding(18.dp),
                                 verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                SoftInputField(
-                                    value = heightText,
-                                    onValueChange = { heightText = it },
-                                    label = "身高 (cm)",
-                                    placeholder = "168",
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                                )
-                                SoftInputField(
-                                    value = currentWeightText,
-                                    onValueChange = { currentWeightText = it },
-                                    label = "当前体重 (${weightUnit.symbol})",
-                                    placeholder = if (weightUnit == WeightUnit.JIN) "120.0" else "60.0",
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-                                )
-                                SoftInputField(
-                                    value = targetWeightText,
-                                    onValueChange = { targetWeightText = it },
-                                    label = "目标体重 (${weightUnit.symbol})",
-                                    placeholder = if (weightUnit == WeightUnit.JIN) "112.0" else "56.0",
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = "性别（用于基础代谢、体脂与腰围参考）",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = QingLvColors.InkSecondary
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        listOf(Gender.FEMALE, Gender.MALE, Gender.UNSPECIFIED).forEach { option ->
+                                            SoftChip(
+                                                label = if (option == Gender.UNSPECIFIED) "暂不填" else option.label,
+                                                selected = gender == option,
+                                                onClick = { gender = option }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    val parsedAge = BodyMetrics.ageFromBirthYear(birthYearText.toIntOrNull())
+                                    SoftInputField(
+                                        value = birthYearText,
+                                        onValueChange = { if (it.length <= 4) birthYearText = it.filter(Char::isDigit) },
+                                        label = if (parsedAge != null) "出生年份（$parsedAge 岁）" else "出生年份（选填）",
+                                        placeholder = "1996",
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    SoftInputField(
+                                        value = heightText,
+                                        onValueChange = { heightText = it },
+                                        label = "身高 (cm)",
+                                        placeholder = "168",
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    SoftInputField(
+                                        value = currentWeightText,
+                                        onValueChange = { currentWeightText = it },
+                                        label = "当前体重 (${weightUnit.symbol})",
+                                        placeholder = if (weightUnit == WeightUnit.JIN) "120.0" else "60.0",
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    SoftInputField(
+                                        value = targetWeightText,
+                                        onValueChange = { targetWeightText = it },
+                                        label = "目标体重 (${weightUnit.symbol})",
+                                        placeholder = if (weightUnit == WeightUnit.JIN) "112.0" else "56.0",
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = "日常活动量（影响每日热量消耗估算）",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = QingLvColors.InkSecondary
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        ActivityLevel.entries.forEach { level ->
+                                            SoftChip(
+                                                label = level.shortLabel,
+                                                selected = activityLevel == level,
+                                                onClick = { activityLevel = level }
+                                            )
+                                        }
+                                    }
+                                }
 
                                 val h = heightText.toFloatOrNull()
                                 val wDisplay = currentWeightText.toFloatOrNull()
                                 if (h != null && h > 100f && wDisplay != null && wDisplay > 20f) {
                                     val wKg = WeightConverter.displayToKg(wDisplay, weightUnit)
-                                    val bmi = wKg / ((h / 100f) * (h / 100f))
-                                    val status = when {
-                                        bmi < 18.5f -> "偏轻"
-                                        bmi < 24.0f -> "理想范围"
-                                        bmi < 28.0f -> "偏重"
-                                        else -> "建议减脂"
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(QingLvColors.VioletSoft)
-                                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                                    ) {
-                                        Text(
-                                            text = "当前 BMI 约 ${String.format(Locale.US, "%.1f", bmi)} · $status",
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = QingLvColors.VioletPrimary
-                                        )
+                                    val bmi = BodyMetrics.bmi(wKg, h)
+                                    if (bmi != null) {
+                                        val status = BodyMetrics.bmiStatus(bmi)
+                                        val ageForEst = BodyMetrics.ageFromBirthYear(birthYearText.toIntOrNull())
+                                            ?: BodyMetrics.DEFAULT_ESTIMATE_AGE
+                                        val bmr = BodyMetrics.bmrMifflinStJeor(wKg, h, gender, ageForEst).roundToInt()
+                                        val tdee = BodyMetrics.tdee(wKg, h, gender, ageForEst, activityLevel).roundToInt()
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(QingLvColors.VioletSoft)
+                                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                        ) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                Text(
+                                                    text = "当前 BMI 约 ${String.format(Locale.US, "%.1f", bmi)} · $status",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = QingLvColors.VioletPrimary
+                                                )
+                                                Text(
+                                                    text = "基础代谢约 $bmr kcal · 日常消耗约 $tdee kcal/天",
+                                                    fontSize = 12.sp,
+                                                    color = QingLvColors.InkSecondary
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -382,7 +452,7 @@ fun OnboardingScreen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "已根据你的身高和目标体重智能推算，随时可在设置中微调。",
+                            text = "已根据你的性别、年龄、身高体重和活动量推算，随时可在目标设置中微调。",
                             fontSize = 14.sp,
                             lineHeight = 22.sp,
                             color = QingLvColors.InkSecondary
@@ -447,6 +517,9 @@ fun OnboardingScreen(
                                 val tgtKg = targetWeightText.toFloatOrNull()
                                     ?.let { WeightConverter.displayToKg(it, weightUnit) }
                                     ?.coerceIn(30f, 200f) ?: 60f
+                                val validBirthYear = birthYearText.toIntOrNull()?.takeIf {
+                                    BodyMetrics.ageFromBirthYear(it) != null
+                                }
 
                                 onComplete(
                                     UserGoals(
@@ -459,7 +532,10 @@ fun OnboardingScreen(
                                         themeMode = ThemeMode.SYSTEM,
                                         onboardingDone = true,
                                         avatarId = avatarId,
-                                        nickname = nickname.trim().ifBlank { "轻律伙伴" }
+                                        nickname = nickname.trim().ifBlank { "轻律伙伴" },
+                                        gender = gender,
+                                        birthYear = validBirthYear,
+                                        activityLevel = activityLevel
                                     ),
                                     curKg
                                 )

@@ -112,6 +112,19 @@ data class ReminderItem(
         get() = String.format(Locale.US, "%02d:%02d", hour, minute)
 }
 
+enum class Gender(val label: String) {
+    UNSPECIFIED("未设置"),
+    FEMALE("女"),
+    MALE("男")
+}
+
+enum class ActivityLevel(val shortLabel: String, val label: String, val factor: Float) {
+    SEDENTARY("久坐", "久坐办公", 1.2f),
+    LIGHT("轻度", "轻度活动", 1.375f),
+    MODERATE("中度", "中度运动", 1.55f),
+    ACTIVE("高频", "高频训练", 1.725f)
+}
+
 data class UserGoals(
     val heightCm: Float = 170f,
     val targetWeightKg: Float = 60.0f,
@@ -124,7 +137,10 @@ data class UserGoals(
     val onboardingDone: Boolean = false,
     val avatarId: String = "sprout",
     val nickname: String = "轻律伙伴",
-    val hapticsEnabled: Boolean = true
+    val hapticsEnabled: Boolean = true,
+    val gender: Gender = Gender.UNSPECIFIED,
+    val birthYear: Int? = null,
+    val activityLevel: ActivityLevel = ActivityLevel.LIGHT
 )
 
 data class PresetWorkout(

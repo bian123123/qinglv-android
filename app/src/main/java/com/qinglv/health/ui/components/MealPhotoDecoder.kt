@@ -23,21 +23,23 @@ internal object MealPhotoSizing {
     private const val MAX_SOURCE_SIDE = 50_000
     private const val MAX_SOURCE_PIXELS = 200_000_000L
 
-    fun target(width: Int, height: Int): Pair<Int, Int> {
+    fun target(width: Int, height: Int, maxSide: Int = MAX_SIDE): Pair<Int, Int> {
         require(width > 0 && height > 0) { "无法识别图片格式，请尝试 JPG、PNG 或 WebP" }
         require(width <= MAX_SOURCE_SIDE && height <= MAX_SOURCE_SIDE &&
             width.toLong() * height <= MAX_SOURCE_PIXELS) { "图片分辨率过大，请先缩小图片" }
+        val safeMaxSide = maxSide.coerceIn(256, 2048)
         val longest = max(width, height)
-        val scale = minOf(1.0, MAX_SIDE.toDouble() / longest)
+        val scale = minOf(1.0, safeMaxSide.toDouble() / longest)
         return (width * scale).roundToInt().coerceAtLeast(1) to
             (height * scale).roundToInt().coerceAtLeast(1)
     }
 
-    fun sampleSize(width: Int, height: Int): Int {
-        target(width, height) // Reject invalid / extreme metadata before decoding.
+    fun sampleSize(width: Int, height: Int, maxSide: Int = MAX_SIDE): Int {
+        val safeMaxSide = maxSide.coerceIn(256, 2048)
+        target(width, height, safeMaxSide) // Reject invalid / extreme metadata before decoding.
         val longest = max(width, height)
         var sample = 1
-        while (longest / (sample * 2) >= MAX_SIDE) sample *= 2
+        while (longest / (sample * 2) >= safeMaxSide) sample *= 2
         return sample
     }
 }
@@ -48,7 +50,11 @@ private const val MAX_INPUT_BYTES = 32L * 1024L * 1024L
  * Copy the provider stream once (some content providers cannot be opened repeatedly),
  * decode a sampled bitmap, and encode a small JPEG without source metadata.
  */
-internal fun encodeImageUriToJpegBase64(context: Context, uri: Uri): Pair<Bitmap, String> {
+internal fun encodeImageUriToJpegBase64(
+    context: Context,
+    uri: Uri,
+    maxSide: Int = MealPhotoSizing.MAX_SIDE
+): Pair<Bitmap, String> {
     val cached = File.createTempFile("meal-photo-", ".img", context.cacheDir)
     try {
         val input = context.contentResolver.openInputStream(uri)
@@ -72,15 +78,15 @@ internal fun encodeImageUriToJpegBase64(context: Context, uri: Uri): Pair<Bitmap
         val decoded = if (Build.VERSION.SDK_INT >= 28) {
             try {
                 ImageDecoder.decodeBitmap(ImageDecoder.createSource(cached)) { decoder, info, _ ->
-                    val (width, height) = MealPhotoSizing.target(info.size.width, info.size.height)
+                    val (width, height) = MealPhotoSizing.target(info.size.width, info.size.height, maxSide)
                     decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                     decoder.setTargetSize(width, height)
                 }
             } catch (_: ImageDecoder.DecodeException) {
-                decodeLegacy(cached)
+                decodeLegacy(cached, maxSide)
             }
         } else {
-            decodeLegacy(cached)
+            decodeLegacy(cached, maxSide)
         }
 
         // Flatten transparency onto white (PNG/WebP), avoiding black backgrounds in JPEG.
@@ -105,12 +111,12 @@ internal fun encodeImageUriToJpegBase64(context: Context, uri: Uri): Pair<Bitmap
     }
 }
 
-private fun decodeLegacy(file: File): Bitmap {
+private fun decodeLegacy(file: File, maxSide: Int = MealPhotoSizing.MAX_SIDE): Bitmap {
     // Bounds-only decode deliberately returns null, even on success. Validate metadata,
     // rather than interpreting the decoder's normal null return as a failed read.
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, bounds)
-    val sample = MealPhotoSizing.sampleSize(bounds.outWidth, bounds.outHeight)
+    val sample = MealPhotoSizing.sampleSize(bounds.outWidth, bounds.outHeight, maxSide)
     val raw = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
         ?: throw IOException("图片解码失败，请尝试 JPG、PNG 或 WebP")
     val orientation = try {
@@ -139,7 +145,7 @@ private fun decodeLegacy(file: File): Bitmap {
             if (it !== raw) raw.recycle()
         }
     }
-    val (width, height) = MealPhotoSizing.target(rotated.width, rotated.height)
+    val (width, height) = MealPhotoSizing.target(rotated.width, rotated.height, maxSide)
     return if (rotated.width == width && rotated.height == height) rotated else {
         Bitmap.createScaledBitmap(rotated, width, height, true).also {
             if (it !== rotated) rotated.recycle()

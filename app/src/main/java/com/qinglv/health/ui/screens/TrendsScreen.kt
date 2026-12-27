@@ -77,7 +77,6 @@ import kotlin.math.abs
 @Composable
 fun TrendsScreen(
     uiState: HealthUiState,
-    onToggleWeightUnit: () -> Unit,
     onAddWeight: () -> Unit,
     onEditWeight: (WeightEntry) -> Unit,
     onDeleteWeight: (WeightEntry) -> Unit
@@ -138,30 +137,13 @@ fun TrendsScreen(
                     color = QingLvColors.InkPrimary
                 )
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(QingLvColors.VioletSoft)
+                        .bounceClickable(pressedScale = 0.92f, onClick = onAddWeight)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
-                    CleanCard(
-                        cornerRadius = 16.dp,
-                        modifier = Modifier.bounceClickable(pressedScale = 0.92f, onClick = onToggleWeightUnit)
-                    ) {
-                        Text(
-                            text = if (unit == WeightUnit.KG) "kg ⇄ 斤" else "斤 ⇄ kg",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = QingLvColors.InkSecondary,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(QingLvColors.VioletSoft)
-                            .bounceClickable(pressedScale = 0.92f, onClick = onAddWeight)
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                    ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Rounded.Add,
@@ -170,13 +152,12 @@ fun TrendsScreen(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "记体重",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = QingLvColors.VioletPrimary
-                            )
-                        }
+                        Text(
+                            text = "记体重",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = QingLvColors.VioletPrimary
+                        )
                     }
                 }
             }
@@ -213,7 +194,9 @@ fun TrendsScreen(
                                 .padding(horizontal = 12.dp, vertical = 5.dp)
                         ) {
                             Text(
-                                text = "BMI ${bmi?.let { String.format(Locale.US, "%.1f", it) } ?: "--"} · 参考",
+                                text = bmi?.let {
+                                    "BMI ${String.format(Locale.US, "%.1f", it)} · ${com.qinglv.health.data.BodyMetrics.bmiStatus(it)}"
+                                } ?: "BMI --",
                                 fontSize = 12.sp,
                                 color = QingLvColors.LimeAccent,
                                 fontWeight = FontWeight.Medium

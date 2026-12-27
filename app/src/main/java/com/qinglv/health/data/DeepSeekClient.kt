@@ -25,8 +25,14 @@ object DeepSeekSettings {
     const val VISION_MODEL = "deepseek-flash"
     const val API_ENDPOINT = "https://api.deepseek.com/chat/completions"
 
-    fun getApiKey(context: Context): String {
+    fun getLegacyApiKey(context: Context): String {
         return prefs(context).getString(KEY_API_KEY, "")?.trim().orEmpty()
+    }
+
+    fun getApiKey(context: Context): String {
+        val target = AiAssistantStore.resolveTarget(context)
+        if (target != null && target.apiKey.isNotBlank()) return target.apiKey
+        return getLegacyApiKey(context)
     }
 
     fun setApiKey(context: Context, key: String) {
@@ -41,11 +47,13 @@ object DeepSeekSettings {
     }
 
     fun getModel(context: Context): String {
+        val target = AiAssistantStore.resolveTarget(context)
+        if (target != null && target.modelId.isNotBlank()) return target.modelId
         return prefs(context).getString(KEY_MODEL, DEFAULT_MODEL)?.trim().orEmpty()
             .ifBlank { DEFAULT_MODEL }
     }
 
-    fun isConfigured(context: Context): Boolean = getApiKey(context).isNotBlank()
+    fun isConfigured(context: Context): Boolean = AiAssistantStore.isConfigured(context)
 
     fun maskedKey(apiKey: String): String {
         val k = apiKey.trim()
@@ -85,25 +93,59 @@ JSON 字段如下：
   "note": "简短说明估算依据和假设份量（最多50个字）"
 }"""
 
+    fun resolveChatCompletionsEndpoint(baseUrl: String): String {
+        val cleaned = baseUrl.trim().trimEnd('/')
+        if (cleaned.isEmpty()) return DeepSeekSettings.API_ENDPOINT
+        if (cleaned.endsWith("/chat/completions", ignoreCase = true)) return cleaned
+        return "$cleaned/chat/completions"
+    }
+
+    suspend fun estimateMeal(
+        target: ResolvedAiTarget,
+        mealDescription: String,
+        imageBase64Jpeg: String? = null
+    ): Result<AiMealEstimate> = estimateMeal(
+        apiKey = target.apiKey,
+        mealDescription = mealDescription,
+        model = target.modelId,
+        imageBase64Jpeg = imageBase64Jpeg,
+        endpoint = target.endpoint,
+        maxTokens = target.maxTokens,
+        temperature = target.temperature,
+        timeoutSeconds = target.timeoutSeconds,
+        disableThinking = target.disableThinking,
+        providerName = target.providerName
+    )
+
     suspend fun estimateMeal(
         apiKey: String,
         mealDescription: String,
         model: String = DeepSeekSettings.DEFAULT_MODEL,
-        imageBase64Jpeg: String? = null
+        imageBase64Jpeg: String? = null,
+        endpoint: String = DeepSeekSettings.API_ENDPOINT,
+        maxTokens: Int = 1024,
+        temperature: Float = 0.2f,
+        timeoutSeconds: Int = 45,
+        disableThinking: Boolean = false,
+        providerName: String = "AI 服务"
     ): Result<AiMealEstimate> = withContext(Dispatchers.IO) {
         val key = apiKey.trim()
         val desc = mealDescription.trim()
         val hasImage = !imageBase64Jpeg.isNullOrBlank()
-        if (key.isEmpty()) return@withContext Result.failure(IllegalStateException("请先在设置中配置 DeepSeek API Key"))
+        if (key.isEmpty()) return@withContext Result.failure(IllegalStateException("请先在设置 → AI 辅助中配置 API Key"))
         if (desc.isEmpty() && !hasImage) {
             return@withContext Result.failure(IllegalArgumentException("请输入食物描述或上传食物图片"))
         }
 
-        val effectiveModel = if (hasImage) {
+        val effectiveEndpoint = resolveChatCompletionsEndpoint(endpoint)
+        val effectiveModel = if (hasImage && endpoint == DeepSeekSettings.API_ENDPOINT && model == DeepSeekSettings.DEFAULT_MODEL) {
             DeepSeekSettings.VISION_MODEL
         } else {
             model.ifBlank { DeepSeekSettings.DEFAULT_MODEL }
         }
+        val effectiveMaxTokens = maxTokens.coerceIn(128, 16384)
+        val effectiveReadTimeoutMs = (timeoutSeconds.coerceIn(10, 180)) * 1000
+        val shouldDisableThinking = disableThinking || effectiveModel.contains("flash", ignoreCase = true)
 
         val userText = when {
             hasImage && desc.isNotEmpty() -> "请结合图片和以下补充说明估算这顿餐食的热量与营养素，仅返回 JSON：$desc"
@@ -143,14 +185,12 @@ JSON 字段如下：
 
         fun buildPayload(useJsonMode: Boolean): String = JSONObject().apply {
             put("model", effectiveModel)
-            // deepseek-flash enables thinking mode by default; disable it so reasoning tokens
-            // never exhaust max_tokens and leave message.content empty.
-            if (effectiveModel.contains("flash", ignoreCase = true)) {
+            if (shouldDisableThinking) {
                 put("reasoning_effort", "none")
             } else {
-                put("temperature", 0.2)
+                put("temperature", temperature.coerceIn(0f, 2f).toDouble())
             }
-            put("max_tokens", 1024)
+            put("max_tokens", effectiveMaxTokens)
             if (useJsonMode) {
                 put("response_format", JSONObject().put("type", "json_object"))
             }
@@ -164,31 +204,51 @@ JSON 字段如下：
         }.toString()
 
         runCatching {
-            val firstRaw = postJson(DeepSeekSettings.API_ENDPOINT, key, buildPayload(useJsonMode = true))
+            val firstRaw = postJson(effectiveEndpoint, key, buildPayload(useJsonMode = true), effectiveReadTimeoutMs)
             try {
                 parseMealEstimateResponse(firstRaw, fallbackName = fallbackName)
             } catch (_: EmptyContentException) {
-                // DeepSeek JSON mode may occasionally return whitespace-only content;
+                // Some providers' JSON mode may return whitespace-only content;
                 // retry once without response_format and parse the JSON block directly.
-                val retryRaw = postJson(DeepSeekSettings.API_ENDPOINT, key, buildPayload(useJsonMode = false))
+                val retryRaw = postJson(effectiveEndpoint, key, buildPayload(useJsonMode = false), effectiveReadTimeoutMs)
                 parseMealEstimateResponse(retryRaw, fallbackName = fallbackName)
             }
         }.recoverCatching { throwable ->
-            throw IllegalStateException(friendlyErrorMessage(throwable), throwable)
+            throw IllegalStateException(friendlyErrorMessage(throwable, providerName), throwable)
         }
     }
 
+    suspend fun testConnection(target: ResolvedAiTarget): Result<String> = testConnection(
+        apiKey = target.apiKey,
+        model = target.modelId,
+        endpoint = target.endpoint,
+        timeoutSeconds = target.timeoutSeconds,
+        disableThinking = target.disableThinking,
+        providerName = target.providerName
+    )
+
     suspend fun testConnection(
         apiKey: String,
-        model: String = DeepSeekSettings.DEFAULT_MODEL
+        model: String = DeepSeekSettings.DEFAULT_MODEL,
+        endpoint: String = DeepSeekSettings.API_ENDPOINT,
+        timeoutSeconds: Int = 30,
+        disableThinking: Boolean = false,
+        providerName: String = "AI 服务"
     ): Result<String> = withContext(Dispatchers.IO) {
         val key = apiKey.trim()
         if (key.isEmpty()) return@withContext Result.failure(IllegalStateException("API Key 不能为空"))
+        val effectiveEndpoint = resolveChatCompletionsEndpoint(endpoint)
+        if (!effectiveEndpoint.startsWith("http://", ignoreCase = true) &&
+            !effectiveEndpoint.startsWith("https://", ignoreCase = true)
+        ) {
+            return@withContext Result.failure(IllegalStateException("接口地址格式无效，请以 https:// 开头"))
+        }
         runCatching {
             val effectiveModel = model.ifBlank { DeepSeekSettings.DEFAULT_MODEL }
+            val shouldDisableThinking = disableThinking || effectiveModel.contains("flash", ignoreCase = true)
             val payload = JSONObject().apply {
                 put("model", effectiveModel)
-                if (effectiveModel.contains("flash", ignoreCase = true)) {
+                if (shouldDisableThinking) {
                     put("reasoning_effort", "none")
                 } else {
                     put("temperature", 0.0)
@@ -201,10 +261,11 @@ JSON 字段如下：
                     }
                 )
             }
-            postJson(DeepSeekSettings.API_ENDPOINT, key, payload.toString())
-            "连接成功，DeepSeek 服务可用"
+            val readTimeoutMs = (timeoutSeconds.coerceIn(10, 120)) * 1000
+            postJson(effectiveEndpoint, key, payload.toString(), readTimeoutMs)
+            "连接成功，$providerName（$effectiveModel）可用"
         }.recoverCatching { throwable ->
-            throw IllegalStateException(friendlyErrorMessage(throwable), throwable)
+            throw IllegalStateException(friendlyErrorMessage(throwable, providerName), throwable)
         }
     }
 
@@ -273,11 +334,16 @@ JSON 字段如下：
         return if (start >= 0 && end > start) trimmed.substring(start, end + 1) else trimmed
     }
 
-    private fun postJson(endpoint: String, apiKey: String, body: String): String {
+    private fun postJson(
+        endpoint: String,
+        apiKey: String,
+        body: String,
+        readTimeoutMs: Int = READ_TIMEOUT_MS
+    ): String {
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
+            readTimeout = readTimeoutMs
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=UTF-8")
             setRequestProperty("Accept", "application/json")
@@ -306,25 +372,26 @@ JSON 字段如下：
 
     internal class EmptyContentException(message: String) : IllegalStateException(message)
 
-    private fun friendlyErrorMessage(throwable: Throwable): String {
+    private fun friendlyErrorMessage(throwable: Throwable, providerName: String = "AI 服务"): String {
         return when (throwable) {
             is HttpException -> when (throwable.statusCode) {
                 400 -> if (throwable.responseBody.contains("image", ignoreCase = true)) {
-                    "当前模型暂不支持图片识别，请稍后重试或补充文字描述"
+                    "当前模型暂不支持图片识别，请在 AI 设置中切换支持识图的模型或补充文字描述"
                 } else {
                     "请求参数有误 (HTTP 400)"
                 }
-                401 -> "API Key 无效或已失效，请检查设置"
-                402 -> "DeepSeek 账户余额不足，请充值后重试"
-                429 -> "请求过于频繁，请稍后再试"
-                in 500..599 -> "DeepSeek 服务暂时繁忙 (${throwable.statusCode})，请稍后重试"
+                401 -> "API Key 无效或已失效，请检查 $providerName 设置"
+                402 -> "$providerName 账户余额不足，请充值后重试"
+                404 -> "模型名称或接口地址无效 (HTTP 404)，请检查配置"
+                429 -> "请求过于频繁或超出配额，请稍后再试"
+                in 500..599 -> "$providerName 暂时繁忙 (${throwable.statusCode})，请稍后重试"
                 else -> "请求失败 (HTTP ${throwable.statusCode})"
             }
-            is SocketTimeoutException -> "请求超时，请检查网络后重试"
-            is UnknownHostException -> "无法连接 DeepSeek 服务，请检查网络连接"
+            is SocketTimeoutException -> "请求超时，请检查网络或适当调大超时上限"
+            is UnknownHostException -> "无法连接 $providerName，请检查网络或接口地址"
             is org.json.JSONException -> "AI 返回格式异常，请稍后重试"
             is IllegalStateException -> throwable.message ?: "估算失败，请重试"
-            else -> throwable.message?.takeIf { it.isNotBlank() } ?: "估算失败，请稍后重试"
+            else -> throwable.message?.takeIf { it.isNotBlank() } ?: "估算失败，请重试"
         }
     }
 }

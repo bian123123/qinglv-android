@@ -645,7 +645,7 @@ class HealthRepository(context: Context) {
 
     fun getGoals(): UserGoals {
         dbHelper.readableDatabase.rawQuery(
-            "SELECT height_cm, target_weight_kg, daily_calorie_target, daily_exercise_minutes_target, daily_water_cups_target, badge_char, weight_unit, theme_mode, onboarding_done, avatar_id, nickname, haptics_enabled FROM goals WHERE id = 1",
+            "SELECT height_cm, target_weight_kg, daily_calorie_target, daily_exercise_minutes_target, daily_water_cups_target, badge_char, weight_unit, theme_mode, onboarding_done, avatar_id, nickname, haptics_enabled, gender, birth_year, activity_level FROM goals WHERE id = 1",
             null
         ).use { c ->
             if (c.moveToFirst()) {
@@ -653,6 +653,11 @@ class HealthRepository(context: Context) {
                     .getOrDefault(WeightUnit.KG)
                 val theme = runCatching { ThemeMode.valueOf(c.getString(7)) }
                     .getOrDefault(ThemeMode.SYSTEM)
+                val gender = runCatching { Gender.valueOf(c.getString(12)) }
+                    .getOrDefault(Gender.UNSPECIFIED)
+                val birthYear = if (c.isNull(13)) null else c.getInt(13)
+                val activity = runCatching { ActivityLevel.valueOf(c.getString(14)) }
+                    .getOrDefault(ActivityLevel.LIGHT)
                 return UserGoals(
                     heightCm = c.getFloat(0),
                     targetWeightKg = c.getFloat(1),
@@ -665,7 +670,10 @@ class HealthRepository(context: Context) {
                     onboardingDone = c.getInt(8) == 1,
                     avatarId = c.getString(9).ifBlank { "sprout" },
                     nickname = c.getString(10).ifBlank { "轻律伙伴" },
-                    hapticsEnabled = c.getInt(11) == 1
+                    hapticsEnabled = c.getInt(11) == 1,
+                    gender = gender,
+                    birthYear = birthYear,
+                    activityLevel = activity
                 )
             }
         }
@@ -687,6 +695,9 @@ class HealthRepository(context: Context) {
             put("avatar_id", goals.avatarId.ifBlank { "sprout" })
             put("nickname", goals.nickname.trim().ifBlank { "轻律伙伴" })
             put("haptics_enabled", if (goals.hapticsEnabled) 1 else 0)
+            put("gender", goals.gender.name)
+            if (goals.birthYear != null) put("birth_year", goals.birthYear) else putNull("birth_year")
+            put("activity_level", goals.activityLevel.name)
         }
         dbHelper.writableDatabase.insertWithOnConflict(
             "goals",
@@ -726,6 +737,9 @@ class HealthRepository(context: Context) {
             put("avatarId", goals.avatarId)
             put("nickname", goals.nickname)
             put("hapticsEnabled", goals.hapticsEnabled)
+            put("gender", goals.gender.name)
+            if (goals.birthYear != null) put("birthYear", goals.birthYear)
+            put("activityLevel", goals.activityLevel.name)
         })
 
         val weightsArr = JSONArray()
@@ -889,6 +903,11 @@ class HealthRepository(context: Context) {
                 val unit = runCatching { WeightUnit.valueOf(g.optString("weightUnit", "KG")) }
                     .getOrDefault(WeightUnit.KG)
                 val theme = if (g.has("themeMode")) ThemeMode.valueOf(g.getString("themeMode")) else getGoals().themeMode
+                val gender = runCatching { Gender.valueOf(g.optString("gender", Gender.UNSPECIFIED.name)) }
+                    .getOrDefault(Gender.UNSPECIFIED)
+                val birthYear = if (g.has("birthYear") && !g.isNull("birthYear")) g.optInt("birthYear") else null
+                val activity = runCatching { ActivityLevel.valueOf(g.optString("activityLevel", ActivityLevel.LIGHT.name)) }
+                    .getOrDefault(ActivityLevel.LIGHT)
                 saveGoals(
                     UserGoals(
                         heightCm = g.optDouble("heightCm", 170.0).toFloat(),
@@ -902,7 +921,10 @@ class HealthRepository(context: Context) {
                         onboardingDone = g.optBoolean("onboardingDone", true),
                         avatarId = g.optString("avatarId", "sprout").ifBlank { "sprout" },
                         nickname = g.optString("nickname", "轻律伙伴").ifBlank { "轻律伙伴" },
-                        hapticsEnabled = g.optBoolean("hapticsEnabled", true)
+                        hapticsEnabled = g.optBoolean("hapticsEnabled", true),
+                        gender = gender,
+                        birthYear = birthYear,
+                        activityLevel = activity
                     )
                 )
             }

@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.qinglv.health.BuildConfig
 import com.qinglv.health.data.AppUpdateInfo
 import com.qinglv.health.data.AppUpdater
+import com.qinglv.health.data.BodyMetrics
 import com.qinglv.health.data.DailyStatus
 import com.qinglv.health.data.FavoriteFood
 import com.qinglv.health.data.GuidedExercise
@@ -163,11 +164,37 @@ data class HealthUiState(
         get() = timerIsRunning || (guidedSession.isActive && !guidedSession.isPaused)
 
     val bmi: Float?
+        get() = BodyMetrics.bmi(latestWeightKg, goals.heightCm)
+
+    val ageYears: Int?
+        get() = BodyMetrics.ageFromBirthYear(goals.birthYear)
+
+    val bmr: Int?
         get() {
             val w = latestWeightKg ?: return null
-            val hMeters = goals.heightCm / 100f
-            if (hMeters <= 0f) return null
-            return w / (hMeters * hMeters)
+            val age = ageYears ?: BodyMetrics.DEFAULT_ESTIMATE_AGE
+            return BodyMetrics.bmrMifflinStJeor(w, goals.heightCm, goals.gender, age).toInt()
+        }
+
+    val tdee: Int?
+        get() {
+            val w = latestWeightKg ?: return null
+            val age = ageYears ?: BodyMetrics.DEFAULT_ESTIMATE_AGE
+            return BodyMetrics.tdee(w, goals.heightCm, goals.gender, age, goals.activityLevel).toInt()
+        }
+
+    val recommendedDailyCalories: Int?
+        get() {
+            val w = latestWeightKg ?: return null
+            val age = ageYears ?: BodyMetrics.DEFAULT_ESTIMATE_AGE
+            return BodyMetrics.recommendedCalories(
+                currentWeightKg = w,
+                targetWeightKg = goals.targetWeightKg,
+                heightCm = goals.heightCm,
+                gender = goals.gender,
+                ageYears = age,
+                activityLevel = goals.activityLevel
+            )
         }
 }
 

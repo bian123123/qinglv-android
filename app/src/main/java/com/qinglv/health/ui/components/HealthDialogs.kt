@@ -53,8 +53,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.qinglv.health.data.ActivityLevel
 import com.qinglv.health.data.AppUpdateInfo
+import com.qinglv.health.data.BodyMetrics
 import com.qinglv.health.data.DailyStatus
+import com.qinglv.health.data.Gender
 import com.qinglv.health.data.HealthPresets
 import com.qinglv.health.data.MealEntry
 import com.qinglv.health.data.MealType
@@ -69,6 +72,7 @@ import com.qinglv.health.data.WorkoutEntry
 import com.qinglv.health.ui.theme.QingLvColors
 import java.util.Locale
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 sealed interface ActiveSheet {
     data object None : ActiveSheet
@@ -294,35 +298,12 @@ fun AddWeightSheet(
     }
 
     QingLvBottomSheet(onDismissRequest = onDismiss) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = if (editing != null) "编辑体重记录" else "记录体重",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = QingLvColors.InkPrimary
-            )
-
-            SoftTextAction(
-                text = "当前：${activeUnit.symbol} · 切换",
-                containerColor = QingLvColors.VioletSoft,
-                contentColor = QingLvColors.VioletPrimary,
-                fontSize = 12.sp,
-                onClick = {
-                    val currentVal = weightText.toFloatOrNull()
-                    val nextUnit = if (activeUnit == WeightUnit.KG) WeightUnit.JIN else WeightUnit.KG
-                    if (currentVal != null) {
-                        val asKg = WeightConverter.displayToKg(currentVal, activeUnit)
-                        weightText = WeightConverter.formatValue(asKg, nextUnit)
-                    }
-                    activeUnit = nextUnit
-                    onToggleUnit()
-                }
-            )
-        }
+        Text(
+            text = if (editing != null) "编辑体重记录" else "记录体重",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = QingLvColors.InkPrimary
+        )
 
         RecordDateHint(recordDate)
         Spacer(modifier = Modifier.height(16.dp))
@@ -661,6 +642,7 @@ fun AddMealSheet(
 @Composable
 fun DailyStatusSheet(
     currentStatus: DailyStatus,
+    gender: Gender = Gender.UNSPECIFIED,
     onDismiss: () -> Unit,
     onSave: (Float?, Float?, Float?, List<String>, String) -> Unit
 ) {
@@ -721,6 +703,38 @@ fun DailyStatusSheet(
                 keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                 modifier = Modifier.weight(1f)
             )
+        }
+
+        val bfVal = bodyFatText.toFloatOrNull()
+        val waistVal = waistText.toFloatOrNull()
+        val bfStatus = bfVal?.let { BodyMetrics.bodyFatStatus(it, gender) }
+        val waistStatus = waistVal?.let { BodyMetrics.waistStatus(it, gender) }
+        Spacer(modifier = Modifier.height(10.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(QingLvColors.InputSurface)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = buildString {
+                        append(BodyMetrics.bodyFatReferenceText(gender))
+                        if (bfStatus != null) append(" · 当前$bfStatus")
+                    },
+                    fontSize = 11.sp,
+                    color = QingLvColors.InkSecondary
+                )
+                Text(
+                    text = buildString {
+                        append(BodyMetrics.waistReferenceText(gender))
+                        if (waistStatus != null) append(" · 当前$waistStatus")
+                    },
+                    fontSize = 11.sp,
+                    color = QingLvColors.InkSecondary
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -1058,11 +1072,15 @@ fun ProfileEditSheet(
 @Composable
 fun GoalsSettingsSheet(
     currentGoals: UserGoals,
+    latestWeightKg: Float? = null,
     onDismiss: () -> Unit,
     onSave: (UserGoals) -> Unit
 ) {
     val focusManager = LocalFocusManager.current
     var selectedUnit by remember { mutableStateOf(currentGoals.weightUnit) }
+    var selectedGender by remember { mutableStateOf(currentGoals.gender) }
+    var birthYearText by remember { mutableStateOf(currentGoals.birthYear?.toString() ?: "") }
+    var selectedActivity by remember { mutableStateOf(currentGoals.activityLevel) }
     var heightText by remember { mutableStateOf(String.format(Locale.US, "%.0f", currentGoals.heightCm)) }
     var targetWeightText by remember {
         mutableStateOf(WeightConverter.formatValue(currentGoals.targetWeightKg, currentGoals.weightUnit))
@@ -1071,60 +1089,139 @@ fun GoalsSettingsSheet(
     var exerciseText by remember { mutableStateOf(currentGoals.dailyExerciseMinutesTarget.toString()) }
     var waterText by remember { mutableStateOf(currentGoals.dailyWaterCupsTarget.toString()) }
 
+    val parsedHeight = heightText.toFloatOrNull()?.coerceIn(100f, 250f) ?: currentGoals.heightCm
+    val parsedTargetKg = targetWeightText.toFloatOrNull()
+        ?.let { WeightConverter.displayToKg(it, selectedUnit) }
+        ?.coerceIn(30f, 200f)
+        ?: currentGoals.targetWeightKg
+    val parsedBirthYear = birthYearText.toIntOrNull()?.takeIf { BodyMetrics.ageFromBirthYear(it) != null }
+    val parsedAge = BodyMetrics.ageFromBirthYear(parsedBirthYear)
+    val refWeightKg = latestWeightKg ?: parsedTargetKg
+    val ageForEst = parsedAge ?: BodyMetrics.DEFAULT_ESTIMATE_AGE
+    val bmrEst = BodyMetrics.bmrMifflinStJeor(refWeightKg, parsedHeight, selectedGender, ageForEst).roundToInt()
+    val tdeeEst = BodyMetrics.tdee(refWeightKg, parsedHeight, selectedGender, ageForEst, selectedActivity).roundToInt()
+    val recommendedKcal = BodyMetrics.recommendedCalories(
+        currentWeightKg = refWeightKg,
+        targetWeightKg = parsedTargetKg,
+        heightCm = parsedHeight,
+        gender = selectedGender,
+        ageYears = ageForEst,
+        activityLevel = selectedActivity
+    )
+
     QingLvBottomSheet(onDismissRequest = onDismiss) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "我的健康目标",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = QingLvColors.InkPrimary
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = "自定义身体维度与每日温和目标",
-                    fontSize = 13.sp,
-                    color = QingLvColors.InkMuted
-                )
-            }
-            SoftTextAction(
-                text = "单位：${selectedUnit.symbol} · 切换",
-                containerColor = QingLvColors.VioletSoft,
-                contentColor = QingLvColors.VioletPrimary,
-                fontSize = 12.sp,
-                onClick = {
-                    val nextUnit = if (selectedUnit == WeightUnit.KG) WeightUnit.JIN else WeightUnit.KG
-                    val currentVal = targetWeightText.toFloatOrNull()
-                    if (currentVal != null) {
-                        val asKg = WeightConverter.displayToKg(currentVal, selectedUnit)
-                        targetWeightText = WeightConverter.formatValue(asKg, nextUnit)
-                    }
-                    selectedUnit = nextUnit
-                }
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "我的健康目标",
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = QingLvColors.InkPrimary
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = "自定义身体档案与每日温和目标",
+                fontSize = 13.sp,
+                color = QingLvColors.InkMuted
             )
         }
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Text(
+            text = "性别（用于基础代谢、体脂与腰围参考）",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = QingLvColors.InkSecondary
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(Gender.FEMALE, Gender.MALE, Gender.UNSPECIFIED).forEach { option ->
+                SoftChip(
+                    label = if (option == Gender.UNSPECIFIED) "未设置" else option.label,
+                    selected = selectedGender == option,
+                    onClick = { selectedGender = option }
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             SoftInputField(
-                value = heightText,
-                onValueChange = { heightText = it },
-                label = "身高 (cm)",
+                value = birthYearText,
+                onValueChange = { if (it.length <= 4) birthYearText = it.filter(Char::isDigit) },
+                label = if (parsedAge != null) "出生年份（$parsedAge 岁）" else "出生年份（选填）",
+                placeholder = "1996",
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                 keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Right) }),
                 modifier = Modifier.weight(1f)
             )
             SoftInputField(
-                value = targetWeightText,
-                onValueChange = { targetWeightText = it },
-                label = "目标体重 (${selectedUnit.symbol})",
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                value = heightText,
+                onValueChange = { heightText = it },
+                label = "身高 (cm)",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                 keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                 modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+
+        SoftInputField(
+            value = targetWeightText,
+            onValueChange = { targetWeightText = it },
+            label = "目标体重 (${selectedUnit.symbol})",
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+            keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) })
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Text(
+            text = "日常活动量",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = QingLvColors.InkSecondary
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActivityLevel.entries.forEach { level ->
+                SoftChip(
+                    label = level.shortLabel,
+                    selected = selectedActivity == level,
+                    onClick = { selectedActivity = level }
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Live BMR / TDEE & one-tap calorie target suggestion
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(QingLvColors.VioletSoft)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "基础代谢约 $bmrEst · 日耗约 $tdeeEst kcal",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = QingLvColors.VioletPrimary
+                )
+                Text(
+                    text = "推荐摄入 $recommendedKcal kcal/天" + if (parsedAge == null) "（暂按 28 岁估算）" else "",
+                    fontSize = 11.sp,
+                    color = QingLvColors.InkSecondary
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            SoftTextAction(
+                text = "应用推荐",
+                containerColor = QingLvColors.VioletPrimary,
+                contentColor = Color.White,
+                fontSize = 11.sp,
+                onClick = { calorieText = recommendedKcal.toString() }
             )
         }
         Spacer(modifier = Modifier.height(12.dp))
@@ -1178,7 +1275,10 @@ fun GoalsSettingsSheet(
                             ?: currentGoals.dailyExerciseMinutesTarget,
                         dailyWaterCupsTarget = waterText.toIntOrNull()?.coerceIn(1, 20)
                             ?: currentGoals.dailyWaterCupsTarget,
-                        weightUnit = selectedUnit
+                        weightUnit = selectedUnit,
+                        gender = selectedGender,
+                        birthYear = parsedBirthYear,
+                        activityLevel = selectedActivity
                     )
                 )
                 onDismiss()

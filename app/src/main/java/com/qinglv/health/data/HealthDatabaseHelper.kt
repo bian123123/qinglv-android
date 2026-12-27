@@ -72,7 +72,10 @@ class HealthDatabaseHelper(context: Context) :
                 onboarding_done INTEGER NOT NULL DEFAULT 0,
                 avatar_id TEXT NOT NULL DEFAULT 'sprout',
                 nickname TEXT NOT NULL DEFAULT '轻律伙伴',
-                haptics_enabled INTEGER NOT NULL DEFAULT 1
+                haptics_enabled INTEGER NOT NULL DEFAULT 1,
+                gender TEXT NOT NULL DEFAULT 'UNSPECIFIED',
+                birth_year INTEGER,
+                activity_level TEXT NOT NULL DEFAULT 'LIGHT'
             )
             """.trimIndent()
         )
@@ -105,6 +108,11 @@ class HealthDatabaseHelper(context: Context) :
             addColumnIfMissing(db, "goals", "avatar_id", "TEXT NOT NULL DEFAULT 'sprout'")
             addColumnIfMissing(db, "goals", "nickname", "TEXT NOT NULL DEFAULT '轻律伙伴'")
             addColumnIfMissing(db, "goals", "haptics_enabled", "INTEGER NOT NULL DEFAULT 1")
+        }
+        if (oldVersion < 7) {
+            addColumnIfMissing(db, "goals", "gender", "TEXT NOT NULL DEFAULT 'UNSPECIFIED'")
+            addColumnIfMissing(db, "goals", "birth_year", "INTEGER")
+            addColumnIfMissing(db, "goals", "activity_level", "TEXT NOT NULL DEFAULT 'LIGHT'")
         }
     }
 
@@ -185,6 +193,9 @@ class HealthDatabaseHelper(context: Context) :
             put("avatar_id", "sprout")
             put("nickname", "轻律伙伴")
             put("haptics_enabled", 1)
+            put("gender", Gender.UNSPECIFIED.name)
+            putNull("birth_year")
+            put("activity_level", ActivityLevel.LIGHT.name)
         })
     }
 
@@ -208,6 +219,6 @@ class HealthDatabaseHelper(context: Context) :
 
     companion object {
         private const val DATABASE_NAME = "qinglv_health.db"
-        private const val DATABASE_VERSION = 6
+        private const val DATABASE_VERSION = 7
     }
 }

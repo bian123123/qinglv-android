@@ -194,172 +194,201 @@ fun WorkoutScreen(
             )
         }
 
-        // 3. Unified Hero Stage Card
+        // 3. Unified Hero Stage Card (keep the dark gradient shell stationary to avoid background flash)
         item(key = "workout_hero") {
             val heroState = when {
                 modeIndex == 1 -> 2
                 session.isActive -> 1
                 else -> 0
             }
-            AnimatedContent(
-                targetState = heroState,
-                modifier = Modifier.fillMaxWidth(),
-                transitionSpec = {
-                    (fadeIn(tween(200)) togetherWith fadeOut(tween(140)))
-                        .using(SizeTransform(clip = true) { _, _ -> QingLvMotion.size() })
-                },
-                label = "workoutHeroStage"
-            ) { state ->
-                when (state) {
-                    1 -> GuidedActiveHeroCard(
-                        uiState = uiState,
-                        controlsEnabled = modeIndex == 0 && session.isActive,
-                        onTogglePause = onTogglePauseGuided,
-                        onSkip = onSkipGuidedPhase,
-                        onStop = onStopGuidedSession
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(QingLvColors.PlumHeroStart, QingLvColors.PlumHeroEnd)
+                        )
                     )
-                    0 -> GuidedReadyHeroCard(
-                        selectedCount = uiState.selectedGuidedCount,
-                        totalMinutes = uiState.selectedGuidedTotalMinutes,
-                        estimatedKcal = selectedEstimatedKcal,
-                        todayMinutes = uiState.totalExerciseMinutes,
-                        dailyTarget = dailyTarget,
-                        dailyProgress = dailyProgress,
-                        canStart = uiState.selectedGuidedCount > 0 && modeIndex == 0 && !session.isActive,
-                        onStart = onStartGuidedSession
-                    )
-                    else -> FreeStopwatchHeroCard(
-                        preset = activePreset,
-                        elapsedSeconds = uiState.timerElapsedSeconds,
-                        isRunning = uiState.timerIsRunning,
-                        hasSession = uiState.timerHasSession,
-                        todayMinutes = uiState.totalExerciseMinutes,
-                        dailyTarget = dailyTarget,
-                        todayKcal = uiState.totalCaloriesBurned,
-                        dailyProgress = dailyProgress,
-                        controlsEnabled = modeIndex == 1,
-                        onToggleTimer = onToggleTimer,
-                        onFinish = onFinishTimer,
-                        onRequestReset = { confirmReset = true }
-                    )
+                    .padding(20.dp)
+            ) {
+                AnimatedContent(
+                    targetState = heroState,
+                    modifier = Modifier.fillMaxWidth(),
+                    transitionSpec = {
+                        (fadeIn(tween(180, delayMillis = 50)) togetherWith fadeOut(tween(100)))
+                            .using(SizeTransform(clip = true) { _, _ -> QingLvMotion.size() })
+                    },
+                    label = "workoutHeroStage"
+                ) { state ->
+                    when (state) {
+                        1 -> GuidedActiveHeroCard(
+                            uiState = uiState,
+                            controlsEnabled = modeIndex == 0 && session.isActive,
+                            onTogglePause = onTogglePauseGuided,
+                            onSkip = onSkipGuidedPhase,
+                            onStop = onStopGuidedSession
+                        )
+                        0 -> GuidedReadyHeroCard(
+                            selectedCount = uiState.selectedGuidedCount,
+                            totalMinutes = uiState.selectedGuidedTotalMinutes,
+                            estimatedKcal = selectedEstimatedKcal,
+                            todayMinutes = uiState.totalExerciseMinutes,
+                            dailyTarget = dailyTarget,
+                            dailyProgress = dailyProgress,
+                            canStart = uiState.selectedGuidedCount > 0 && modeIndex == 0 && !session.isActive,
+                            onStart = onStartGuidedSession
+                        )
+                        else -> FreeStopwatchHeroCard(
+                            preset = activePreset,
+                            elapsedSeconds = uiState.timerElapsedSeconds,
+                            isRunning = uiState.timerIsRunning,
+                            hasSession = uiState.timerHasSession,
+                            todayMinutes = uiState.totalExerciseMinutes,
+                            dailyTarget = dailyTarget,
+                            todayKcal = uiState.totalCaloriesBurned,
+                            dailyProgress = dailyProgress,
+                            controlsEnabled = modeIndex == 1,
+                            onToggleTimer = onToggleTimer,
+                            onFinish = onFinishTimer,
+                            onRequestReset = { confirmReset = true }
+                        )
+                    }
                 }
             }
         }
 
-        // 4. Mode-Specific Content
-        if (modeIndex == 0) {
-            if (!session.isActive) {
-                // Compact horizontal saved plans strip (zero bulky card bloat)
-                item(key = "saved_plans_strip") {
-                    SavedPlansStrip(
-                        plans = uiState.workoutPlans,
-                        canSaveCurrent = uiState.selectedGuidedCount > 0 && !uiState.timerHasSession,
-                        canLoad = !uiState.timerHasSession,
-                        onSaveClick = { showPlanDialog = true },
-                        onLoadPlan = { plan ->
-                            onLoadWorkoutPlan(plan)
-                            planName = plan.name
-                        },
-                        onDeletePlan = { deletingPlan = it }
-                    )
-                }
-
-                // Exercise list header
-                item(key = "guided_exercises_header") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+        // 4. Mode-Specific Content (transition as one block instead of swapping LazyColumn items)
+        item(key = "workout_mode_content") {
+            val contentState = when {
+                modeIndex == 1 -> 2
+                session.isActive -> 1
+                else -> 0
+            }
+            AnimatedContent(
+                targetState = contentState,
+                modifier = Modifier.fillMaxWidth(),
+                transitionSpec = {
+                    (fadeIn(tween(180, delayMillis = 40)) togetherWith fadeOut(tween(90)))
+                        .using(SizeTransform(clip = true) { _, _ -> QingLvMotion.size() })
+                },
+                label = "workoutModeContent"
+            ) { state ->
+                when (state) {
+                    0 -> Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        Column {
-                            Text(
-                                text = "训练动作清单",
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = QingLvColors.InkPrimary
-                            )
-                            Text(
-                                text = "勾选动作即可展开调整训练与休息秒数",
-                                fontSize = 12.sp,
-                                color = QingLvColors.InkMuted
-                            )
-                        }
-                        Box(
+                        // Compact horizontal saved plans strip (zero bulky card bloat)
+                        SavedPlansStrip(
+                            plans = uiState.workoutPlans,
+                            canSaveCurrent = uiState.selectedGuidedCount > 0 && !uiState.timerHasSession,
+                            canLoad = !uiState.timerHasSession,
+                            onSaveClick = { showPlanDialog = true },
+                            onLoadPlan = { plan ->
+                                onLoadWorkoutPlan(plan)
+                                planName = plan.name
+                            },
+                            onDeletePlan = { deletingPlan = it }
+                        )
+
+                        // Exercise list header
+                        Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(QingLvColors.VioletSoft)
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                                .fillMaxWidth()
+                                .padding(top = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "已选 ${uiState.selectedGuidedCount}/${uiState.guidedExercises.size}",
-                                style = TextStyle(
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = QingLvColors.VioletPrimary,
-                                    fontFeatureSettings = "tnum"
+                            Column {
+                                Text(
+                                    text = "训练动作清单",
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = QingLvColors.InkPrimary
                                 )
+                                Text(
+                                    text = "勾选动作即可展开调整训练与休息秒数",
+                                    fontSize = 12.sp,
+                                    color = QingLvColors.InkMuted
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(QingLvColors.VioletSoft)
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = "已选 ${uiState.selectedGuidedCount}/${uiState.guidedExercises.size}",
+                                    style = TextStyle(
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = QingLvColors.VioletPrimary,
+                                        fontFeatureSettings = "tnum"
+                                    )
+                                )
+                            }
+                        }
+
+                        // Smart expandable exercise cards
+                        uiState.guidedExercises.forEach { ex ->
+                            CompactGuidedExerciseCard(
+                                exercise = ex,
+                                onToggleSelect = { onToggleGuidedExercise(ex.id) },
+                                onStepWork = { delta -> onAdjustGuidedDuration(ex.id, ex.workSeconds + delta, ex.restSeconds) },
+                                onStepRest = { delta -> onAdjustGuidedDuration(ex.id, ex.workSeconds, ex.restSeconds + delta) }
                             )
                         }
                     }
-                }
 
-                // Smart expandable exercise cards
-                items(uiState.guidedExercises, key = { "guided_${it.id}" }) { ex ->
-                    Box(Modifier.animateItem()) {
-                        CompactGuidedExerciseCard(
-                            exercise = ex,
-                            onToggleSelect = { onToggleGuidedExercise(ex.id) },
-                            onStepWork = { delta -> onAdjustGuidedDuration(ex.id, ex.workSeconds + delta, ex.restSeconds) },
-                            onStepRest = { delta -> onAdjustGuidedDuration(ex.id, ex.workSeconds, ex.restSeconds + delta) }
-                        )
-                    }
-                }
-            }
-        } else {
-            // Free Stopwatch Mode: Preset Workout Selector
-            item(key = "preset_header") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = "选择运动项目",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = QingLvColors.InkPrimary
-                        )
-                        Text(
-                            text = "点卡片切换计时项目，点右侧可直接速记",
-                            fontSize = 12.sp,
-                            color = QingLvColors.InkMuted
-                        )
-                    }
-                }
-            }
+                    2 -> Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        // Free Stopwatch Mode: Preset Workout Selector
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = "选择运动项目",
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = QingLvColors.InkPrimary
+                                )
+                                Text(
+                                    text = "点卡片切换计时项目，点右侧可直接速记",
+                                    fontSize = 12.sp,
+                                    color = QingLvColors.InkMuted
+                                )
+                            }
+                        }
 
-            items(HealthPresets.workouts, key = { "preset_${it.title}" }) { preset ->
-                Box(Modifier.animateItem()) {
-                    RefinedPresetWorkoutCard(
-                        preset = preset,
-                        isSelected = preset == activePreset,
-                        selectionEnabled = !uiState.timerHasSession,
-                        onSelectForTimer = { if (!uiState.timerHasSession) onSelectTimerPreset(preset) },
-                        onQuickLog = {
-                            onQuickLogWorkout(
-                                preset.title,
-                                preset.category,
-                                preset.defaultMinutes,
-                                preset.estimatedCalories,
-                                preset.subtitle
+                        HealthPresets.workouts.forEach { preset ->
+                            RefinedPresetWorkoutCard(
+                                preset = preset,
+                                isSelected = preset == activePreset,
+                                selectionEnabled = !uiState.timerHasSession,
+                                onSelectForTimer = { if (!uiState.timerHasSession) onSelectTimerPreset(preset) },
+                                onQuickLog = {
+                                    onQuickLogWorkout(
+                                        preset.title,
+                                        preset.category,
+                                        preset.defaultMinutes,
+                                        preset.estimatedCalories,
+                                        preset.subtitle
+                                    )
+                                }
                             )
                         }
-                    )
+                    }
+
+                    else -> Spacer(modifier = Modifier.fillMaxWidth())
                 }
             }
         }
@@ -628,107 +657,25 @@ private fun WorkoutModePillSwitcher(
     stopwatchEnabled: Boolean,
     onSelectMode: (Int) -> Unit
 ) {
-    val isDark = QingLvColors.isDark
-    val trackBg = if (isDark) {
-        QingLvColors.CardSurface.copy(alpha = 0.80f)
-    } else {
-        Color(0xFFEDEAF5).copy(alpha = 0.85f)
-    }
-    val thumbBg = if (isDark) QingLvColors.PlumHeroEnd else Color.White
-
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(42.dp)
-            .clip(RoundedCornerShape(50))
-            .background(trackBg)
-            .border(
-                width = 0.6.dp,
-                color = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFF2D2742).copy(alpha = 0.05f),
-                shape = RoundedCornerShape(50)
+    com.qinglv.health.ui.components.SoftSegmentedControl(
+        options = listOf(
+            com.qinglv.health.ui.components.SegmentedOption(
+                label = "跟练计划",
+                icon = Icons.Rounded.FitnessCenter,
+                enabled = guidedEnabled
+            ),
+            com.qinglv.health.ui.components.SegmentedOption(
+                label = "自由计时",
+                icon = Icons.Rounded.Timer,
+                enabled = stopwatchEnabled
             )
-            .padding(4.dp)
-    ) {
-        val segmentWidth = maxWidth / 2
-        val slideOffset by animateDpAsState(
-            targetValue = if (modeIndex == 0) 0.dp else segmentWidth,
-            animationSpec = QingLvMotion.selection(),
-            label = "workoutModeSlide"
-        )
-        Box(
-            modifier = Modifier
-                .offset(x = slideOffset)
-                .width(segmentWidth)
-                .height(34.dp)
-                .shadow(
-                    elevation = if (isDark) 2.dp else 2.5.dp,
-                    shape = RoundedCornerShape(50),
-                    ambientColor = Color(0xFF2D2742).copy(alpha = 0.07f),
-                    spotColor = Color(0xFF2D2742).copy(alpha = 0.09f)
-                )
-                .clip(RoundedCornerShape(50))
-                .background(thumbBg)
-        )
-        Row(modifier = Modifier.fillMaxSize()) {
-            listOf(
-                Triple("跟练计划", Icons.Rounded.FitnessCenter, 0),
-                Triple("自由计时", Icons.Rounded.Timer, 1)
-            ).forEach { (label, icon, idx) ->
-                val selected = modeIndex == idx
-                val enabled = if (idx == 0) guidedEnabled else stopwatchEnabled
-                val fgColor by animateColorAsState(
-                    targetValue = when {
-                        selected && isDark -> Color.White
-                        selected -> QingLvColors.InkPrimary
-                        enabled -> QingLvColors.InkSecondary
-                        else -> QingLvColors.InkMuted.copy(alpha = 0.45f)
-                    },
-                    animationSpec = tween(180),
-                    label = "modeFg_$idx"
-                )
-                val iconTint by animateColorAsState(
-                    targetValue = when {
-                        selected && isDark -> QingLvColors.LimeAccent
-                        selected -> QingLvColors.VioletPrimary
-                        enabled -> QingLvColors.InkMuted
-                        else -> QingLvColors.InkMuted.copy(alpha = 0.40f)
-                    },
-                    animationSpec = tween(180),
-                    label = "modeIcon_$idx"
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(34.dp)
-                        .clip(RoundedCornerShape(50))
-                        .semantics { this.selected = selected; role = Role.Tab }
-                        .bounceClickable(enabled = enabled, pressedScale = 0.96f) {
-                            onSelectMode(idx)
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = iconTint,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = label,
-                            fontSize = 13.sp,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = fgColor,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-        }
-    }
+        ),
+        selectedIndex = modeIndex,
+        onSelect = onSelectMode,
+        modifier = Modifier.fillMaxWidth(),
+        height = 42.dp,
+        fontSize = 13.sp
+    )
 }
 
 @Composable
@@ -743,137 +690,125 @@ private fun GuidedReadyHeroCard(
     onStart: () -> Unit
 ) {
     val percent = (dailyProgress * 100f).roundToInt()
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(
-                Brush.linearGradient(
-                    listOf(QingLvColors.PlumHeroStart, QingLvColors.PlumHeroEnd)
-                )
-            )
-            .padding(20.dp)
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = 0.14f))
-                        .padding(horizontal = 11.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = "间歇跟练 · 含组间休息",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color.White
-                    )
-                }
-                Text(
-                    text = if (percent >= 100) "今日目标已达成" else "今日进度 $percent%",
-                    style = TextStyle(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = QingLvColors.LimeAccent,
-                        fontFeatureSettings = "tnum"
-                    )
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Clean 3-column frosted stat panel
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color.White.copy(alpha = 0.10f))
-                    .padding(vertical = 14.dp, horizontal = 8.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                HeroStatColumn(value = "$selectedCount", unit = "个", label = "已选动作", modifier = Modifier.weight(1f))
-                Box(
-                    modifier = Modifier
-                        .width(1.dp)
-                        .height(26.dp)
-                        .background(Color.White.copy(alpha = 0.14f))
-                )
-                HeroStatColumn(value = "$totalMinutes", unit = "分", label = "预计时长", modifier = Modifier.weight(1f))
-                Box(
-                    modifier = Modifier
-                        .width(1.dp)
-                        .height(26.dp)
-                        .background(Color.White.copy(alpha = 0.14f))
-                )
-                HeroStatColumn(value = "$estimatedKcal", unit = "kcal", label = "预估消耗", modifier = Modifier.weight(1f))
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "今日运动目标",
-                    fontSize = 11.sp,
-                    color = QingLvColors.HeroSubtext
-                )
-                Text(
-                    text = "$todayMinutes / $dailyTarget 分钟",
-                    style = TextStyle(
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontFeatureSettings = "tnum"
-                    )
-                )
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            SoftProgressBar(
-                progress = dailyProgress,
-                height = 6.dp,
-                color = QingLvColors.LimeAccent,
-                trackColor = Color.White.copy(alpha = 0.16f)
-            )
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            val startFg = if (canStart) QingLvColors.InkOnLime else Color.White.copy(alpha = 0.48f)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(if (canStart) QingLvColors.LimeAccent else Color.White.copy(alpha = 0.14f))
-                    .bounceClickable(enabled = canStart, pressedScale = 0.97f, onClick = onStart),
-                contentAlignment = Alignment.Center
+                    .background(Color.White.copy(alpha = 0.14f))
+                    .padding(horizontal = 11.dp, vertical = 4.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (canStart) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null,
-                            tint = startFg,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Text(
-                        text = if (canStart) "开始跟练" else "请先在下方勾选动作",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = startFg
+                Text(
+                    text = "间歇跟练 · 含组间休息",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White
+                )
+            }
+            Text(
+                text = if (percent >= 100) "今日目标已达成" else "今日进度 $percent%",
+                style = TextStyle(
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = QingLvColors.LimeAccent,
+                    fontFeatureSettings = "tnum"
+                )
+            )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // Clean 3-column frosted stat panel
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color.White.copy(alpha = 0.10f))
+                .padding(vertical = 14.dp, horizontal = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            HeroStatColumn(value = "$selectedCount", unit = "个", label = "已选动作", modifier = Modifier.weight(1f))
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(26.dp)
+                    .background(Color.White.copy(alpha = 0.14f))
+            )
+            HeroStatColumn(value = "$totalMinutes", unit = "分", label = "预计时长", modifier = Modifier.weight(1f))
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(26.dp)
+                    .background(Color.White.copy(alpha = 0.14f))
+            )
+            HeroStatColumn(value = "$estimatedKcal", unit = "kcal", label = "预估消耗", modifier = Modifier.weight(1f))
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "今日运动目标",
+                fontSize = 11.sp,
+                color = QingLvColors.HeroSubtext
+            )
+            Text(
+                text = "$todayMinutes / $dailyTarget 分钟",
+                style = TextStyle(
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White.copy(alpha = 0.85f),
+                    fontFeatureSettings = "tnum"
+                )
+            )
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        SoftProgressBar(
+            progress = dailyProgress,
+            height = 6.dp,
+            color = QingLvColors.LimeAccent,
+            trackColor = Color.White.copy(alpha = 0.16f)
+        )
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        val startFg = if (canStart) QingLvColors.InkOnLime else Color.White.copy(alpha = 0.48f)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+                .clip(RoundedCornerShape(50))
+                .background(if (canStart) QingLvColors.LimeAccent else Color.White.copy(alpha = 0.14f))
+                .bounceClickable(enabled = canStart, pressedScale = 0.97f, onClick = onStart),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (canStart) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = startFg,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
+                Text(
+                    text = if (canStart) "开始跟练" else "请先在下方勾选动作",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = startFg
+                )
             }
         }
     }
@@ -935,21 +870,10 @@ private fun GuidedActiveHeroCard(
         label = "activeRingSweep"
     )
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(
-                Brush.linearGradient(
-                    listOf(QingLvColors.PlumHeroStart, QingLvColors.PlumHeroEnd)
-                )
-            )
-            .padding(20.dp)
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1134,7 +1058,6 @@ private fun GuidedActiveHeroCard(
                     )
                 }
             }
-        }
     }
 }
 
@@ -1158,18 +1081,7 @@ private fun FreeStopwatchHeroCard(
     val timeFormatted = String.format(Locale.US, "%02d:%02d", mins, secs)
     val percent = (dailyProgress * 100f).roundToInt()
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
-            .background(
-                Brush.linearGradient(
-                    listOf(QingLvColors.PlumHeroStart, QingLvColors.PlumHeroEnd)
-                )
-            )
-            .padding(20.dp)
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1347,7 +1259,6 @@ private fun FreeStopwatchHeroCard(
                     }
                 }
             }
-        }
     }
 }
 

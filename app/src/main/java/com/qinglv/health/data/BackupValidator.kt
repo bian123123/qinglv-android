@@ -61,6 +61,12 @@ internal object BackupValidator {
         if (version >= 4 || goals.has("themeMode"))
             enumValue(goals, "themeMode", ThemeMode.entries.map { it.name })
         if (version >= 4 || goals.has("onboardingDone")) boolean(goals, "onboardingDone")
+        if (goals.has("gender"))
+            enumValue(goals, "gender", Gender.entries.map { it.name })
+        if (goals.has("birthYear") && !goals.isNull("birthYear"))
+            integer(goals, "birthYear", 1900, 2030)
+        if (goals.has("activityLevel"))
+            enumValue(goals, "activityLevel", ActivityLevel.entries.map { it.name })
 
         fun records(key: String, required: Boolean = true, validateRow: (JSONObject) -> String?): Int? {
             if (!root.has(key)) {

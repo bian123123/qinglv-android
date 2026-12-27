@@ -28,6 +28,7 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -70,6 +71,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -564,6 +566,148 @@ fun SoftSwitch(
                     .clip(CircleShape)
                     .background(Color.White)
             )
+        }
+    }
+}
+
+data class SegmentedOption(
+    val label: String,
+    val icon: ImageVector? = null,
+    val enabled: Boolean = true
+)
+
+/**
+ * Unified sliding pill segmented control for 2..N options across Settings, Workout, and Today screens.
+ */
+@JvmName("SoftSegmentedControlLabels")
+@Composable
+fun SoftSegmentedControl(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    height: Dp = 36.dp,
+    fontSize: TextUnit = 12.sp
+) {
+    SoftSegmentedControl(
+        options = labels.map { SegmentedOption(label = it) },
+        selectedIndex = selectedIndex,
+        onSelect = onSelect,
+        modifier = modifier,
+        height = height,
+        fontSize = fontSize
+    )
+}
+
+@Composable
+fun SoftSegmentedControl(
+    options: List<SegmentedOption>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    height: Dp = 36.dp,
+    fontSize: TextUnit = 12.sp
+) {
+    if (options.isEmpty()) return
+    val clampedIndex = selectedIndex.coerceIn(0, options.lastIndex)
+    val isDark = QingLvColors.isDark
+    val trackBg = if (isDark) {
+        QingLvColors.CardSurface.copy(alpha = 0.80f)
+    } else {
+        Color(0xFFEDEAF5).copy(alpha = 0.85f)
+    }
+    val thumbBg = if (isDark) QingLvColors.PlumHeroEnd else Color.White
+    val trackPadding = if (height <= 30.dp) 3.dp else 4.dp
+    val thumbHeight = (height - trackPadding * 2).coerceAtLeast(20.dp)
+
+    BoxWithConstraints(
+        modifier = modifier
+            .height(height)
+            .clip(RoundedCornerShape(50))
+            .background(trackBg)
+            .border(
+                width = 0.6.dp,
+                color = if (isDark) Color.White.copy(alpha = 0.08f) else Color(0xFF2D2742).copy(alpha = 0.05f),
+                shape = RoundedCornerShape(50)
+            )
+            .padding(trackPadding)
+    ) {
+        val segmentWidth = maxWidth / options.size
+        val slideOffset by animateDpAsState(
+            targetValue = segmentWidth * clampedIndex,
+            animationSpec = QingLvMotion.selection(),
+            label = "segmentedSlide"
+        )
+        Box(
+            modifier = Modifier
+                .offset(x = slideOffset)
+                .width(segmentWidth)
+                .height(thumbHeight)
+                .shadow(
+                    elevation = if (isDark) 2.dp else 2.5.dp,
+                    shape = RoundedCornerShape(50),
+                    ambientColor = Color(0xFF2D2742).copy(alpha = 0.07f),
+                    spotColor = Color(0xFF2D2742).copy(alpha = 0.09f)
+                )
+                .clip(RoundedCornerShape(50))
+                .background(thumbBg)
+        )
+        Row(modifier = Modifier.fillMaxSize()) {
+            options.forEachIndexed { idx, option ->
+                val selected = clampedIndex == idx
+                val fgColor by animateColorAsState(
+                    targetValue = when {
+                        selected && isDark -> Color.White
+                        selected -> QingLvColors.InkPrimary
+                        option.enabled -> QingLvColors.InkSecondary
+                        else -> QingLvColors.InkMuted.copy(alpha = 0.45f)
+                    },
+                    animationSpec = tween(180),
+                    label = "segmentedFg_$idx"
+                )
+                val iconTint by animateColorAsState(
+                    targetValue = when {
+                        selected && isDark -> QingLvColors.LimeAccent
+                        selected -> QingLvColors.VioletPrimary
+                        option.enabled -> QingLvColors.InkMuted
+                        else -> QingLvColors.InkMuted.copy(alpha = 0.40f)
+                    },
+                    animationSpec = tween(180),
+                    label = "segmentedIcon_$idx"
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(thumbHeight)
+                        .clip(RoundedCornerShape(50))
+                        .semantics { this.selected = selected; role = Role.Tab }
+                        .bounceClickable(enabled = option.enabled, pressedScale = 0.96f) {
+                            onSelect(idx)
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        if (option.icon != null) {
+                            Icon(
+                                imageVector = option.icon,
+                                contentDescription = null,
+                                tint = iconTint,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                        Text(
+                            text = option.label,
+                            fontSize = fontSize,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = fgColor,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
         }
     }
 }
