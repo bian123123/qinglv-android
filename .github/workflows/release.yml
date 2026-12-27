@@ -168,7 +168,7 @@ jobs:
       - name: Publish signed APK to foxmart-downloads
         if: github.event_name == 'push' || inputs.create_github_release
         env:
-          DOWNLOADS_REPO_TOKEN: ${{ secrets.DOWNLOADS_REPO_TOKEN }}
+          DOWNLOADS_REPO_TOKEN: ${{ secrets.BUILD_QINGLV_SECRET }}
           VERSION_NAME: ${{ steps.version.outputs.version_name }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
           APK_NAME: ${{ steps.pkg.outputs.apk_name }}
@@ -179,7 +179,7 @@ jobs:
           CUSTOM_NOTES: ${{ inputs.release_notes }}
         run: |
           if [ -z "$DOWNLOADS_REPO_TOKEN" ]; then
-            echo "::warning::DOWNLOADS_REPO_TOKEN secret is not configured; skipping automatic push to bian123123/foxmart-downloads."
+            echo "::warning::BUILD_QINGLV_SECRET is not configured; skipping automatic push to bian123123/foxmart-downloads."
             exit 0
           fi
 
