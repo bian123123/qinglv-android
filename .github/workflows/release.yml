@@ -164,3 +164,126 @@ jobs:
               --title "QingLv ${TAG}" \
               --notes "$BODY"
           fi
+
+      - name: Publish signed APK to foxmart-downloads
+        if: github.event_name == 'push' || inputs.create_github_release
+        env:
+          DOWNLOADS_REPO_TOKEN: ${{ secrets.DOWNLOADS_REPO_TOKEN }}
+          VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          APK_NAME: ${{ steps.pkg.outputs.apk_name }}
+          APK_PATH: ${{ steps.pkg.outputs.apk_path }}
+          SIZE_BYTES: ${{ steps.pkg.outputs.size_bytes }}
+          SIZE_MB: ${{ steps.pkg.outputs.size_mb }}
+          SHA256: ${{ steps.pkg.outputs.sha256 }}
+          CUSTOM_NOTES: ${{ inputs.release_notes }}
+        run: |
+          if [ -z "$DOWNLOADS_REPO_TOKEN" ]; then
+            echo "::warning::DOWNLOADS_REPO_TOKEN secret is not configured; skipping automatic push to bian123123/foxmart-downloads."
+            exit 0
+          fi
+
+          DL_DIR="$RUNNER_TEMP/foxmart-downloads"
+          rm -rf "$DL_DIR"
+          git clone --depth 1 "https://x-access-token:${DOWNLOADS_REPO_TOKEN}@github.com/bian123123/foxmart-downloads.git" "$DL_DIR"
+
+          # Keep commit message fallback for release notes when workflow_dispatch notes are empty
+          COMMIT_SUMMARY=$(git log -1 --pretty=%s)
+
+          # Replace superseded QingLv APKs
+          rm -f "$DL_DIR"/QingLv-*.apk
+          cp "$APK_PATH" "$DL_DIR/$APK_NAME"
+
+          export DL_DIR COMMIT_SUMMARY
+          python3 - <<'PY'
+          import html
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          dl_dir = Path(os.environ["DL_DIR"])
+          version_name = os.environ["VERSION_NAME"]
+          version_code = int(os.environ["VERSION_CODE"])
+          apk_name = os.environ["APK_NAME"]
+          size_bytes = int(os.environ["SIZE_BYTES"])
+          size_mb = os.environ["SIZE_MB"]
+          sha256 = os.environ["SHA256"]
+          custom_notes = os.environ.get("CUSTOM_NOTES", "").strip()
+          commit_summary = os.environ.get("COMMIT_SUMMARY", "").strip()
+
+          if custom_notes:
+              notes = [
+                  re.sub(r"^[-*•]\s*", "", line.strip())
+                  for line in custom_notes.splitlines()
+                  if line.strip()
+              ]
+          elif commit_summary:
+              notes = [commit_summary]
+          else:
+              notes = [f"轻律 QingLv v{version_name} 正式签名版"]
+
+          # 1. Update versions.json
+          versions_path = dl_dir / "versions.json"
+          data = json.loads(versions_path.read_text(encoding="utf-8"))
+          data["qinglv"] = {
+              "versionCode": version_code,
+              "versionName": version_name,
+              "apkUrl": f"https://bian123123.github.io/foxmart-downloads/{apk_name}",
+              "downloadPageUrl": "https://bian123123.github.io/foxmart-downloads/",
+              "sizeBytes": size_bytes,
+              "sha256": sha256,
+              "releaseNotes": notes,
+          }
+          versions_path.write_text(
+              json.dumps(data, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+
+          # 2. Update QingLv card in index.html
+          index_path = dl_dir / "index.html"
+          index_html = index_path.read_text(encoding="utf-8")
+          notes_items = "\n".join(f"          <li>{html.escape(n)}</li>" for n in notes)
+          new_card = "\n".join([
+              "    <!-- 轻律 QingLv -->",
+              '    <article class="card">',
+              '      <div class="brand">',
+              '        <div class="badge-icon badge-qinglv">律</div>',
+              "        <div>",
+              "          <h2>轻律 QingLv</h2>",
+              f'          <div class="sub">最新版本 v{html.escape(version_name)} · 固定正式签名 · R8 瘦身版</div>',
+              "        </div>",
+              "      </div>",
+              '      <div class="meta">',
+              f"        <span>文件：{html.escape(apk_name)}</span>",
+              f"        <span>大小：{html.escape(size_mb)} MB</span>",
+              "      </div>",
+              f'      <a class="btn btn-qinglv" href="./{html.escape(apk_name)}" download="{html.escape(apk_name)}">立即下载 轻律 {html.escape(version_name)}</a>',
+              '      <div class="notes">',
+              f"        <h3>{html.escape(version_name)} 更新内容</h3>",
+              "        <ul>",
+              notes_items,
+              "        </ul>",
+              "      </div>",
+              f'      <div class="hash">SHA-256: {html.escape(sha256)}</div>',
+              "    </article>",
+          ])
+          pattern = re.compile(r"    <!-- 轻律 QingLv -->\s*<article class=\"card\">.*?</article>", re.S)
+          if not pattern.search(index_html):
+              raise SystemExit("ERROR: Could not find QingLv card marker in index.html")
+          updated_html = pattern.sub(new_card, index_html, count=1)
+          index_path.write_text(updated_html, encoding="utf-8")
+          PY
+
+          git -C "$DL_DIR" config user.name "github-actions[bot]"
+          git -C "$DL_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$DL_DIR" add -A
+          if git -C "$DL_DIR" diff --cached --quiet; then
+            echo "No changes to publish to foxmart-downloads."
+          else
+            git -C "$DL_DIR" commit -m "chore(qinglv): publish v${VERSION_NAME} signed release APK"
+            git -C "$DL_DIR" push origin main
+            echo "Published ${APK_NAME} to bian123123/foxmart-downloads!"
+          fi
+          rm -rf "$DL_DIR"
+
