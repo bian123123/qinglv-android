@@ -1,0 +1,246 @@
+package com.qinglv.health.ui.screens
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.progressSemantics
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.qinglv.health.data.MealEntry
+import com.qinglv.health.ui.HealthUiState
+import com.qinglv.health.ui.components.AnimatedCounterText
+import com.qinglv.health.ui.components.CleanCard
+import com.qinglv.health.ui.components.SoftIconButton
+import com.qinglv.health.ui.theme.QingLvColors
+
+// Manual records can omit all three values. Do not present missing data as a measured zero.
+internal data class MealNutrition(
+    val protein: Int,
+    val carbs: Int,
+    val fat: Int,
+    val reported: Int,
+    val count: Int
+) {
+    fun grams(value: Int) = if (reported == 0) "—" else "$value g"
+
+    fun description(): String = if (reported == 0) "未填写营养素"
+        else "蛋白质 ${protein}g · 碳水 ${carbs}g · 脂肪 ${fat}g"
+}
+
+internal fun List<MealEntry>.nutrition() = MealNutrition(
+    protein = sumOf { it.proteinG },
+    carbs = sumOf { it.carbsG },
+    fat = sumOf { it.fatG },
+    reported = count { it.proteinG > 0 || it.carbsG > 0 || it.fatG > 0 },
+    count = size
+)
+
+internal val HealthUiState.netCalorieProgress: Float
+    get() = (netCalories.toFloat() / goals.dailyCalorieTarget.coerceAtLeast(1)).coerceIn(0f, 1f)
+
+@Composable
+internal fun DietSummary(state: HealthUiState) {
+    val macros = remember(state.dayMeals) { state.dayMeals.nutrition() }
+    val exceeded = state.calorieExceeded > 0
+    val accent = if (exceeded) Color(0xFFFFB98A) else QingLvColors.LimeAccent
+    val scale = LocalDensity.current.fontScale
+    val background = Brush.linearGradient(
+        listOf(QingLvColors.PlumHeroStart, QingLvColors.PlumHeroMid, QingLvColors.PlumHeroEnd)
+    )
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().background(background, RoundedCornerShape(26.dp)).padding(18.dp)
+    ) {
+        val narrow = maxWidth < 266.dp * scale
+        val stackMacros = maxWidth < 214.dp * scale
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (narrow) {
+                EnergyRing(state, accent)
+                Spacer(Modifier.height(12.dp))
+                EnergyBreakdown(state)
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    EnergyRing(state, accent)
+                    Spacer(Modifier.width(22.dp))
+                    EnergyBreakdown(state)
+                }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 14.dp), color = Color.White.copy(alpha = 0.14f))
+            if (stackMacros) {
+                Macro("蛋白质", macros.grams(macros.protein), Color(0xFF85DEFF), inline = true)
+                Macro("碳水", macros.grams(macros.carbs), Color(0xFFFFC88A), inline = true)
+                Macro("脂肪", macros.grams(macros.fat), Color(0xFFC4AEFF), inline = true)
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+                    Macro("蛋白质", macros.grams(macros.protein), Color(0xFF85DEFF))
+                    Macro("碳水", macros.grams(macros.carbs), Color(0xFFFFC88A))
+                    Macro("脂肪", macros.grams(macros.fat), Color(0xFFC4AEFF))
+                }
+            }
+            if (macros.reported < macros.count) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    if (macros.reported == 0) "已记热量，暂无营养素数据"
+                    else "营养素仅统计已填写的 ${macros.reported} 项食物",
+                    fontSize = 12.sp, color = QingLvColors.HeroSubtext
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EnergyRing(state: HealthUiState, accent: Color) {
+    val exceeded = state.calorieExceeded > 0
+    val amount = if (exceeded) state.calorieExceeded else state.calorieRemaining
+    val progress by animateFloatAsState(state.netCalorieProgress, tween(500), label = "netCalories")
+    val scale = LocalDensity.current.fontScale
+    Box(
+        modifier = Modifier.size(122.dp * scale.coerceIn(1f, 1.65f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(Modifier.fillMaxSize().progressSemantics(state.netCalorieProgress)) {
+            val stroke = 9.dp.toPx()
+            val radius = (size.minDimension - stroke) / 2
+            drawCircle(Color.White.copy(alpha = 0.14f), radius, style = Stroke(stroke))
+            if (progress > 0f) {
+                drawArc(
+                    accent, -90f, progress * 360f, false,
+                    topLeft = Offset(stroke / 2, stroke / 2),
+                    size = Size(radius * 2, radius * 2),
+                    style = Stroke(stroke, cap = StrokeCap.Round)
+                )
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(if (exceeded) "超出目标" else "剩余热量", color = QingLvColors.HeroSubtext, fontSize = 12.sp, lineHeight = 16.sp)
+            AnimatedCounterText(
+                amount.toString(),
+                fontSize = when {
+                    amount >= 100000 -> 19.sp
+                    amount >= 10000 -> 23.sp
+                    else -> 29.sp
+                },
+                color = accent
+            )
+            Text("kcal", color = QingLvColors.HeroSubtext, fontSize = 12.sp, lineHeight = 16.sp)
+        }
+    }
+}
+
+@Composable
+private fun EnergyBreakdown(state: HealthUiState) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        EnergyRow("食物摄入", state.totalCaloriesIn)
+        EnergyRow("运动消耗", state.totalCaloriesBurned)
+        HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+        EnergyRow("净摄入", state.netCalories, highlight = true)
+        EnergyRow("每日目标", state.goals.dailyCalorieTarget)
+    }
+}
+
+@Composable
+private fun EnergyRow(label: String, value: Int, highlight: Boolean = false) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), color = QingLvColors.HeroSubtext, fontSize = 13.sp, lineHeight = 18.sp)
+        Text(
+            value.toString(), fontWeight = if (highlight) FontWeight.Bold else FontWeight.Medium,
+            fontSize = if (highlight) 18.sp else 14.sp, lineHeight = 21.sp,
+            color = Color.White
+        )
+    }
+}
+
+@Composable
+private fun Macro(label: String, value: String, color: Color, inline: Boolean = false) {
+    val name: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(7.dp).background(color, CircleShape))
+            Spacer(Modifier.width(5.dp))
+            Text(label, fontSize = 12.sp, lineHeight = 18.sp, color = QingLvColors.HeroSubtext)
+        }
+    }
+    val number: @Composable () -> Unit = {
+        Text(value, fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+    }
+    if (inline) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            name()
+            number()
+        }
+    } else {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            name()
+            number()
+        }
+    }
+}
+
+@Composable
+internal fun WaterTracker(cups: Int, target: Int, onAdjust: (Int) -> Unit) {
+    val goal = target.coerceAtLeast(1)
+    val progress = (cups.toFloat() / goal).coerceIn(0f, 1f)
+    val fill by animateFloatAsState(progress, tween(420), label = "waterCups")
+    val blue = QingLvColors.SkyInk
+    val track = QingLvColors.SkySoft
+    CleanCard(Modifier.fillMaxWidth(), cornerRadius = 21.dp) {
+        Row(
+            Modifier.padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(38.dp).background(track, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.WaterDrop, null, Modifier.size(22.dp), tint = blue)
+            }
+            Spacer(Modifier.width(11.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "饮水  $cups / $goal 杯",
+                    fontSize = 15.sp, lineHeight = 21.sp, color = QingLvColors.InkPrimary, fontWeight = FontWeight.SemiBold
+                )
+                Canvas(Modifier.fillMaxWidth().padding(vertical = 5.dp).height(6.dp).progressSemantics(progress)) {
+                    val segments = if (goal <= 16) goal else 1
+                    val gap = 3.dp.toPx()
+                    val width = (size.width - gap * (segments - 1)).coerceAtLeast(0f) / segments
+                    repeat(segments) { i ->
+                        val start = Offset((width + gap) * i, 0f)
+                        val fraction = (fill * segments - i).coerceIn(0f, 1f)
+                        val radius = CornerRadius(size.height / 2)
+                        drawRoundRect(track, start, Size(width, size.height), radius)
+                        if (fraction > 0) drawRoundRect(blue, start, Size(width * fraction, size.height), radius)
+                    }
+                }
+                val detail = if (cups >= goal) "已达标" else "还差 ${goal - cups} 杯"
+                Text("${cups * 250} ml · $detail", fontSize = 12.sp, lineHeight = 16.sp, color = QingLvColors.InkSecondary)
+            }
+            Spacer(Modifier.width(8.dp))
+            SoftIconButton(Icons.Rounded.Remove, "减少一杯饮水", { onAdjust(-1) },
+                enabled = cups > 0, containerColor = QingLvColors.InputSurface)
+            SoftIconButton(Icons.Rounded.Add, "喝水加一杯，250 毫升", { onAdjust(1) },
+                enabled = cups < 30, tint = QingLvColors.OnVioletPrimary, containerColor = QingLvColors.VioletPrimary)
+        }
+    }
+}

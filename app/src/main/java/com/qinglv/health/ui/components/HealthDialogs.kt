@@ -1126,22 +1126,7 @@ fun GoalsSettingsSheet(
         }
         Spacer(modifier = Modifier.height(16.dp))
 
-        Text(
-            text = "性别（用于基础代谢、体脂与腰围参考）",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            color = QingLvColors.InkSecondary
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(Gender.FEMALE, Gender.MALE, Gender.UNSPECIFIED).forEach { option ->
-                SoftChip(
-                    label = if (option == Gender.UNSPECIFIED) "未设置" else option.label,
-                    selected = selectedGender == option,
-                    onClick = { selectedGender = option }
-                )
-            }
-        }
+        GenderSelector(selectedGender) { selectedGender = it }
         Spacer(modifier = Modifier.height(12.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

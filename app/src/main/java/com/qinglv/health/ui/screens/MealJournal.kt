@@ -1,0 +1,209 @@
+package com.qinglv.health.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Cookie
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.LunchDining
+import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.qinglv.health.data.MealEntry
+import com.qinglv.health.data.MealType
+import com.qinglv.health.ui.components.CleanCard
+import com.qinglv.health.ui.components.SoftIconButton
+import com.qinglv.health.ui.components.SoftTextAction
+import com.qinglv.health.ui.components.bounceClickable
+import com.qinglv.health.ui.components.mainTabBottomPadding
+import com.qinglv.health.ui.theme.QingLvColors
+import kotlin.math.roundToInt
+
+private data class MealStyle(val icon: ImageVector, val background: Color, val tint: Color)
+
+@Composable
+private fun mealStyle(type: MealType) = when (type) {
+    MealType.BREAKFAST -> MealStyle(Icons.Rounded.WbSunny, QingLvColors.PeachSoft, QingLvColors.PeachInk)
+    MealType.LUNCH -> MealStyle(Icons.Rounded.LunchDining, QingLvColors.MintSoft, QingLvColors.MintInk)
+    MealType.DINNER -> MealStyle(Icons.Rounded.NightsStay, QingLvColors.VioletSoft, QingLvColors.VioletPrimary)
+    MealType.SNACK -> MealStyle(Icons.Rounded.Cookie, QingLvColors.SkySoft, QingLvColors.SkyInk)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun MealJournal(
+    meals: List<MealEntry>,
+    totalCalories: Int,
+    canSave: Boolean,
+    onAdd: (MealType) -> Unit,
+    onEdit: (MealEntry) -> Unit,
+    onDelete: (MealEntry) -> Unit,
+    onSave: (MealType, List<MealEntry>) -> Unit
+) {
+    val groups = remember(meals) { meals.groupBy { it.mealType } }
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("分餐记录", Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = QingLvColors.InkPrimary)
+        Text("${meals.size} 项 · $totalCalories kcal", fontSize = 13.sp, color = QingLvColors.InkSecondary)
+    }
+    CleanCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 23.dp) {
+        Column(Modifier.padding(horizontal = 13.dp, vertical = 3.dp)) {
+            MealType.entries.forEachIndexed { index, type ->
+                val foods = groups[type].orEmpty()
+                val subtotal = foods.sumOf { it.calories }
+                var expanded by rememberSaveable(foods.isEmpty()) { mutableStateOf(false) }
+                var reveal by remember { mutableStateOf(false) }
+                if (index > 0) HorizontalDivider(color = QingLvColors.DividerLight)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    MealHeader(
+                        type, foods, subtotal, expanded, Modifier.weight(1f),
+                        onClick = {
+                            if (foods.isEmpty()) onAdd(type) else {
+                                expanded = !expanded
+                                reveal = expanded
+                            }
+                        }
+                    )
+                    SoftIconButton(Icons.Rounded.Add, "添加${type.label}", { onAdd(type) },
+                        tint = QingLvColors.VioletPrimary, containerColor = QingLvColors.VioletSoft,
+                        touchSize = 32.dp, iconSize = 20.dp)
+                }
+                AnimatedVisibility(expanded && foods.isNotEmpty()) {
+                    val request = remember { BringIntoViewRequester() }
+                    var detailsHeight by remember { mutableIntStateOf(0) }
+                    val inset = mainTabBottomPadding()
+                    val density = LocalDensity.current
+                    // Only reveal on an explicit tap, not on scroll or state restoration.
+                    if (reveal && transition.currentState == EnterExitState.Visible && detailsHeight > 0) {
+                        LaunchedEffect(Unit) {
+                            val bottom = with(density) { minOf(detailsHeight.toFloat(), 240.dp.toPx()) + inset.toPx() }
+                            request.bringIntoView(Rect(0f, 0f, 1f, bottom))
+                            reveal = false
+                        }
+                    }
+                    Column(Modifier.bringIntoViewRequester(request).onSizeChanged { detailsHeight = it.height }
+                        .padding(bottom = 5.dp)) {
+                        if (foods.size > 1) {
+                            val sum = foods.nutrition()
+                            Text(
+                                "本餐合计 · ${sum.description()}" + if (sum.reported in 1 until sum.count) "（部分）" else "",
+                                color = QingLvColors.InkSecondary, fontSize = 12.sp, lineHeight = 18.sp
+                            )
+                        }
+                        foods.forEach { entry ->
+                            FoodLine(entry, showCalories = foods.size > 1, onEdit, onDelete)
+                        }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            val share = if (totalCalories > 0) (100f * subtotal / totalCalories).roundToInt() else null
+                            Text(
+                                if (share == null) "${foods.size} 项食物" else "占当日摄入 $share%",
+                                Modifier.weight(1f), fontSize = 12.sp, color = QingLvColors.InkSecondary
+                            )
+                            SoftTextAction("存为常用餐", onClick = { onSave(type, foods) }, enabled = canSave)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MealHeader(
+    type: MealType, foods: List<MealEntry>, subtotal: Int, expanded: Boolean,
+    modifier: Modifier, onClick: () -> Unit
+) {
+    val style = mealStyle(type)
+    val preview = when {
+        foods.isEmpty() -> "还没记录"
+        expanded -> "${foods.size} 项食物"
+        else -> foods.take(3).joinToString("、") { it.name } + if (foods.size > 3) " 等" else ""
+    }
+    Row(
+        modifier.clip(RoundedCornerShape(14.dp))
+            .semantics { stateDescription = if (foods.isEmpty()) "添加" else if (expanded) "已展开" else "已收起" }
+            .bounceClickable(pressedScale = 0.98f, onClick = onClick)
+            .padding(vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(38.dp).background(style.background, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+            Icon(style.icon, null, Modifier.size(21.dp), tint = style.tint)
+        }
+        Spacer(Modifier.width(11.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(type.label, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = QingLvColors.InkPrimary)
+                if (foods.isNotEmpty()) {
+                    Icon(
+                        if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        null, Modifier.size(17.dp), tint = QingLvColors.InkMuted
+                    )
+                }
+            }
+            Text(preview, fontSize = 12.sp, lineHeight = 18.sp, color = QingLvColors.InkSecondary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (foods.isNotEmpty()) {
+            Spacer(Modifier.width(6.dp))
+            Text("$subtotal kcal", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = QingLvColors.InkPrimary)
+        }
+    }
+}
+
+@Composable
+private fun FoodLine(entry: MealEntry, showCalories: Boolean, onEdit: (MealEntry) -> Unit, onDelete: (MealEntry) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 6.dp)
+            .clip(RoundedCornerShape(14.dp)).background(QingLvColors.InputSurface),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            Modifier.weight(1f).bounceClickable { onEdit(entry) }.heightIn(min = 48.dp).padding(12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(entry.name, Modifier.weight(1f, fill = false), fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold, color = QingLvColors.InkPrimary)
+                Spacer(Modifier.width(6.dp))
+                Icon(Icons.Rounded.Edit, "编辑食物", Modifier.size(14.dp), tint = QingLvColors.InkMuted)
+            }
+            Text(
+                (if (showCalories) "${entry.calories} kcal · " else "") + listOf(entry).nutrition().description(),
+                color = QingLvColors.InkSecondary, fontSize = 12.sp, lineHeight = 18.sp
+            )
+        }
+        SoftIconButton(Icons.Rounded.DeleteOutline, "删除${entry.name}", { onDelete(entry) }, tint = QingLvColors.InkMuted)
+    }
+}

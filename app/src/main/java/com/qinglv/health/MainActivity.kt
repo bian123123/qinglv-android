@@ -88,6 +88,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -141,6 +142,7 @@ import com.qinglv.health.ui.components.DailyStatusSheet
 import com.qinglv.health.ui.components.DeepSeekSettingsDialog
 import com.qinglv.health.ui.components.EnhancedFoodLibrarySheet
 import com.qinglv.health.ui.components.BackupPasswordDialog
+import com.qinglv.health.ui.components.LocalCharacterGender
 import com.qinglv.health.ui.components.LocalPrivacyScreenLocked
 import com.qinglv.health.ui.components.PrivacyGate
 import com.qinglv.health.ui.components.PrivacySettingsDialog
@@ -258,8 +260,13 @@ private fun QingLvRoot(
                 }
             )
         } else {
-            QingLvMainContent(viewModel = viewModel, widgetAction = widgetAction,
-                onWidgetActionConsumed = onWidgetActionConsumed)
+            CompositionLocalProvider(LocalCharacterGender provides uiState.goals.gender) {
+                QingLvMainContent(
+                    viewModel = viewModel,
+                    widgetAction = widgetAction,
+                    onWidgetActionConsumed = onWidgetActionConsumed
+                )
+            }
         }
       }
     }
@@ -297,13 +304,14 @@ private fun QingLvMainContent(
     var backupError by remember { mutableStateOf<String?>(null) }
     var waterCelebration by remember { mutableStateOf<WaterDrinkEvent?>(null) }
 
-    fun handleAdjustWater(date: LocalDate, delta: Int) {
+    fun handleAdjustWater(date: LocalDate, delta: Int, allowUndo: Boolean = false) {
         val currentCups = if (date == uiState.selectedDate) uiState.dayWaterCups else 0
         viewModel.adjustWaterForDate(date, delta)
         if (delta > 0) {
             waterCelebration = WaterDrinkEvent(
                 newCups = (currentCups + delta).coerceAtMost(30),
-                targetCups = uiState.goals.dailyWaterCupsTarget.coerceAtLeast(1)
+                targetCups = uiState.goals.dailyWaterCupsTarget.coerceAtLeast(1),
+                undoDate = date.takeIf { allowUndo }
             )
         }
     }
@@ -367,7 +375,7 @@ private fun QingLvMainContent(
         viewModel.checkForUpdate(silent = true)
     }
 
-    fun showUndoSnackbar(message: String) {
+    fun showUndoSnackbar(message: String, undo: () -> Unit = { viewModel.undoLastDelete() }) {
         scope.launch {
             snackbarHostState.currentSnackbarData?.dismiss()
             val result = snackbarHostState.showSnackbar(
@@ -376,7 +384,7 @@ private fun QingLvMainContent(
                 duration = SnackbarDuration.Short
             )
             if (result == SnackbarResult.ActionPerformed) {
-                viewModel.undoLastDelete()
+                undo()
             }
         }
     }
@@ -502,7 +510,12 @@ private fun QingLvMainContent(
     waterCelebration?.let { event ->
         WaterDrinkCelebrationDialog(
             event = event,
-            onDismiss = { waterCelebration = null }
+            onDismiss = {
+                waterCelebration = null
+                event.undoDate?.let { date ->
+                    showUndoSnackbar("饮水 +1 杯") { viewModel.adjustWaterForDate(date, -1) }
+                }
+            }
         )
     }
     if (showPrivacySettings) PrivacySettingsDialog(onDismiss = { showPrivacySettings = false })
@@ -742,10 +755,20 @@ private fun QingLvMainContent(
                                     onJumpToToday = viewModel::jumpToToday,
                                     onOpenQuickAdd = { activeSheet = ActiveSheet.QuickHub(uiState.selectedDate) },
                                     onOpenDailyStatus = { activeSheet = ActiveSheet.DailyStatusEditor(uiState.selectedDate) },
-                                    onOpenReminders = { activeSheet = ActiveSheet.RemindersManager },
+                                    onAddWeight = { activeSheet = ActiveSheet.WeightEditor(null, uiState.selectedDate) },
+                                    onAddMeal = { activeSheet = ActiveSheet.FoodSearch(defaultMealTypeForNow(), uiState.selectedDate) },
+                                    onAddWorkout = { activeSheet = ActiveSheet.WorkoutEditor(null, uiState.selectedDate) },
+                                    onOpenTrends = { navigateToTab(BottomTab.TRENDS) },
                                     onOpenProfileTab = { navigateToTab(BottomTab.PROFILE) },
                                     onOpenGoals = { activeSheet = ActiveSheet.GoalsSettings },
-                                    onAddWaterCup = { handleAdjustWater(uiState.selectedDate, 1) },
+                                    onAddWaterCup = {
+                                        val date = uiState.selectedDate
+                                        if (uiState.dayWaterCups >= 30) {
+                                            showInfoSnackbar("当天已记录 30 杯")
+                                        } else {
+                                            handleAdjustWater(date, 1, allowUndo = true)
+                                        }
+                                    },
                                     onEditWeight = { activeSheet = ActiveSheet.WeightEditor(it) },
                                     onDeleteWeight = { entry ->
                                         val label = WeightConverter.formatWithUnit(entry.weightKg, uiState.weightUnit)

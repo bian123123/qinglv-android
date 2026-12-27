@@ -517,6 +517,7 @@ fun MealComboNameDialog(
 fun MealComboCard(
     combo: MealCombo,
     dateLabel: String,
+    destination: MealType = combo.mealType,
     enabled: Boolean,
     onAdd: () -> Unit,
     onRename: () -> Unit,
@@ -556,7 +557,7 @@ fun MealComboCard(
                     .bounceClickable(enabled = enabled, onClick = onAdd).padding(vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("+ 复录到 $dateLabel · ${combo.mealType.label}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = QingLvColors.VioletPrimary)
+                Text("+ 添加到 $dateLabel · ${destination.label}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = QingLvColors.VioletPrimary)
             }
         }
     }

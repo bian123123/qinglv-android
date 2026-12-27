@@ -54,6 +54,7 @@ import com.qinglv.health.ui.components.AmbientBlurBackground
 import com.qinglv.health.ui.components.AvatarBadge
 import com.qinglv.health.ui.components.AvatarPresets
 import com.qinglv.health.ui.components.CleanCard
+import com.qinglv.health.ui.components.GenderSelector
 import com.qinglv.health.ui.components.PrimaryLimeButton
 import com.qinglv.health.ui.components.SoftChip
 import com.qinglv.health.ui.components.SoftInputField
@@ -325,23 +326,7 @@ fun OnboardingScreen(
                                 modifier = Modifier.padding(18.dp),
                                 verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(
-                                        text = "性别（用于基础代谢、体脂与腰围参考）",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = QingLvColors.InkSecondary
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        listOf(Gender.FEMALE, Gender.MALE, Gender.UNSPECIFIED).forEach { option ->
-                                            SoftChip(
-                                                label = if (option == Gender.UNSPECIFIED) "暂不填" else option.label,
-                                                selected = gender == option,
-                                                onClick = { gender = option }
-                                            )
-                                        }
-                                    }
-                                }
+                                GenderSelector(gender, unspecifiedLabel = "暂不填") { gender = it }
 
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     val parsedAge = BodyMetrics.ageFromBirthYear(birthYearText.toIntOrNull())
