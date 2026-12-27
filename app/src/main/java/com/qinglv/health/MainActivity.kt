@@ -75,12 +75,7 @@ import dev.chrisbanes.haze.hazeChild
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.DirectionsRun
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
-import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
@@ -153,6 +148,8 @@ import com.qinglv.health.ui.components.GoalsSettingsSheet
 import com.qinglv.health.ui.components.ProfileEditSheet
 import com.qinglv.health.ui.components.QuickAddHubSheet
 import com.qinglv.health.ui.components.RemindersSheet
+import com.qinglv.health.ui.components.WaterDrinkCelebrationDialog
+import com.qinglv.health.ui.components.WaterDrinkEvent
 import com.qinglv.health.ui.components.bounceClickable
 import com.qinglv.health.ui.components.defaultMealTypeForNow
 import com.qinglv.health.ui.components.dietRecordDateLabel
@@ -207,14 +204,13 @@ class MainActivity : FragmentActivity() {
 
 private enum class BottomTab(
     val label: String,
-    val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector
+    val icon: ImageVector
 ) {
-    TODAY("今日", Icons.Rounded.Home, Icons.Outlined.Home),
-    WORKOUT("运动", Icons.AutoMirrored.Rounded.DirectionsRun, Icons.AutoMirrored.Outlined.DirectionsRun),
-    DIET("饮食", Icons.Rounded.Restaurant, Icons.Outlined.Restaurant),
-    TRENDS("记录", Icons.Rounded.BarChart, Icons.Outlined.BarChart),
-    PROFILE("我的", Icons.Rounded.Person, Icons.Outlined.Person)
+    TODAY("今日", Icons.Rounded.Home),
+    WORKOUT("运动", Icons.AutoMirrored.Rounded.DirectionsRun),
+    DIET("饮食", Icons.Rounded.Restaurant),
+    TRENDS("记录", Icons.Rounded.BarChart),
+    PROFILE("我的", Icons.Rounded.Person)
 }
 
 @Composable
@@ -299,6 +295,18 @@ private fun QingLvMainContent(
     var exportPayload by remember { mutableStateOf<String?>(null) }
     var backupBusy by remember { mutableStateOf(false) }
     var backupError by remember { mutableStateOf<String?>(null) }
+    var waterCelebration by remember { mutableStateOf<WaterDrinkEvent?>(null) }
+
+    fun handleAdjustWater(date: LocalDate, delta: Int) {
+        val currentCups = if (date == uiState.selectedDate) uiState.dayWaterCups else 0
+        viewModel.adjustWaterForDate(date, delta)
+        if (delta > 0) {
+            waterCelebration = WaterDrinkEvent(
+                newCups = (currentCups + delta).coerceAtMost(30),
+                targetCups = uiState.goals.dailyWaterCupsTarget.coerceAtLeast(1)
+            )
+        }
+    }
 
     val haptics = LocalHapticFeedback.current
     val hapticsEnabled = LocalHapticsEnabled.current
@@ -491,6 +499,12 @@ private fun QingLvMainContent(
     }
 
     if (!privacyLocked) {
+    waterCelebration?.let { event ->
+        WaterDrinkCelebrationDialog(
+            event = event,
+            onDismiss = { waterCelebration = null }
+        )
+    }
     if (showPrivacySettings) PrivacySettingsDialog(onDismiss = { showPrivacySettings = false })
     if (showBackupChoice) com.qinglv.health.ui.components.QingLvDialog(
         onDismissRequest = { if (!backupBusy) showBackupChoice = false },
@@ -731,7 +745,7 @@ private fun QingLvMainContent(
                                     onOpenReminders = { activeSheet = ActiveSheet.RemindersManager },
                                     onOpenProfileTab = { navigateToTab(BottomTab.PROFILE) },
                                     onOpenGoals = { activeSheet = ActiveSheet.GoalsSettings },
-                                    onAddWaterCup = { viewModel.adjustWaterForDate(uiState.selectedDate, 1) },
+                                    onAddWaterCup = { handleAdjustWater(uiState.selectedDate, 1) },
                                     onEditWeight = { activeSheet = ActiveSheet.WeightEditor(it) },
                                     onDeleteWeight = { entry ->
                                         val label = WeightConverter.formatWithUnit(entry.weightKg, uiState.weightUnit)
@@ -815,7 +829,7 @@ private fun QingLvMainContent(
                                         viewModel.deleteMealEntry(entry)
                                         showUndoSnackbar("已删除饮食「${entry.name}」")
                                     },
-                                    onAdjustWater = { viewModel.adjustWaterForDate(uiState.selectedDate, it) }
+                                    onAdjustWater = { handleAdjustWater(uiState.selectedDate, it) }
                                 )
 
                                 BottomTab.TRENDS -> TrendsScreen(
@@ -972,7 +986,7 @@ private fun QingLvMainContent(
             onSelectWorkout = { activeSheet = ActiveSheet.WorkoutEditor(null, sheet.recordDate) },
             onSelectFoodSearch = { activeSheet = ActiveSheet.FoodSearch(defaultMealTypeForNow(), sheet.recordDate) },
             onSelectDailyStatus = { activeSheet = ActiveSheet.DailyStatusEditor(sheet.recordDate) },
-            onAddWaterCup = { viewModel.adjustWaterForDate(sheet.recordDate, 1) }
+            onAddWaterCup = { handleAdjustWater(sheet.recordDate, 1) }
         )
 
         is ActiveSheet.WeightEditor -> AddWeightSheet(
@@ -1400,7 +1414,7 @@ private fun FloatingCapsuleTabBar(
                             horizontalArrangement = Arrangement.Center
                         ) {
                             Icon(
-                                imageVector = if (progress > 0.5f) tab.selectedIcon else tab.unselectedIcon,
+                                imageVector = tab.icon,
                                 contentDescription = null,
                                 tint = iconTint,
                                 modifier = Modifier

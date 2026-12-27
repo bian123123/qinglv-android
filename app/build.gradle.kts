@@ -36,8 +36,8 @@ android {
         applicationId = "com.qinglv.health"
         minSdk = 26
         targetSdk = 35
-        versionCode = 15
-        versionName = "2.2.7"
+        versionCode = 16
+        versionName = "2.2.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -115,6 +115,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("dev.chrisbanes.haze:haze:1.1.1")
+    implementation("nl.dionsegijn:konfetti-compose:2.0.5")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

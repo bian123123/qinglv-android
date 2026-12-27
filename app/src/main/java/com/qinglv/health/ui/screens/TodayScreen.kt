@@ -43,12 +43,12 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MonitorWeight
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.SelfImprovement
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -113,8 +113,6 @@ fun TodayScreen(
     onEditMeal: (MealEntry) -> Unit,
     onDeleteMeal: (MealEntry) -> Unit
 ) {
-    val activeRemindersCount = uiState.reminders.count { it.enabled }
-
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = mainTabBottomPadding()),
@@ -124,9 +122,7 @@ fun TodayScreen(
             TodayHeader(
                 selectedDate = uiState.selectedDate,
                 isToday = uiState.isTodaySelected,
-                hasActiveReminders = activeRemindersCount > 0,
-                onJumpToToday = onJumpToToday,
-                onRemindersClick = onOpenReminders
+                onJumpToToday = onJumpToToday
             )
         }
 
@@ -289,71 +285,41 @@ fun TodayScreen(
 private fun TodayHeader(
     selectedDate: LocalDate,
     isToday: Boolean,
-    hasActiveReminders: Boolean,
-    onJumpToToday: () -> Unit,
-    onRemindersClick: () -> Unit
+    onJumpToToday: () -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "每天，好一点。",
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Bold,
-                color = QingLvColors.InkPrimary
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = if (isToday) "${selectedDate.monthValue}月${selectedDate.dayOfMonth}日${chineseWeekdayFull(selectedDate.dayOfWeek)} · 按自己的节奏来"
-                        else "历史记录 · ${dateText(selectedDate)}",
-                    fontSize = 13.sp,
-                    color = if (isToday) QingLvColors.InkSecondary else QingLvColors.VioletPrimary,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (!isToday) {
-                    SoftTextAction(
-                        text = "回今天",
-                        containerColor = QingLvColors.VioletSoft,
-                        onClick = onJumpToToday
-                    )
-                }
-            }
-        }
-
-        // Soft tinted notification bell button (no avatar, no pure-white card background)
-        val bellBg = if (hasActiveReminders) QingLvColors.VioletSoft else QingLvColors.InputSurface
-        val bellBorder = if (hasActiveReminders) {
-            QingLvColors.VioletPrimary.copy(alpha = 0.22f)
-        } else {
-            QingLvColors.CardHairline
-        }
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(15.dp))
-                .background(bellBg)
-                .border(1.dp, bellBorder, RoundedCornerShape(15.dp))
-                .bounceClickable(pressedScale = 0.90f, onClick = onRemindersClick),
-            contentAlignment = Alignment.Center
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "每天，好一点。",
+            fontSize = 28.sp,
+            fontWeight = FontWeight.Bold,
+            color = QingLvColors.InkPrimary
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = if (hasActiveReminders) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
-                contentDescription = "健康提醒",
-                tint = if (hasActiveReminders) QingLvColors.VioletPrimary else QingLvColors.InkSecondary,
-                modifier = Modifier.size(21.dp)
+            Text(
+                text = if (isToday) {
+                    "${selectedDate.monthValue}月${selectedDate.dayOfMonth}日${chineseWeekdayFull(selectedDate.dayOfWeek)} · 按自己的节奏来"
+                } else {
+                    "${selectedDate.monthValue}月${selectedDate.dayOfMonth}日${chineseWeekdayFull(selectedDate.dayOfWeek)} · 历史记录"
+                },
+                fontSize = 13.sp,
+                color = if (isToday) QingLvColors.InkSecondary else QingLvColors.VioletPrimary,
+                modifier = Modifier.weight(1f, fill = false)
             )
-            if (hasActiveReminders) {
-                Box(
+            if (!isToday) {
+                Text(
+                    text = "回今天",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = QingLvColors.VioletPrimary,
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 8.dp, end = 8.dp)
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(QingLvColors.PeachInk)
+                        .clip(RoundedCornerShape(8.dp))
+                        .bounceClickable(pressedScale = 0.94f, onClick = onJumpToToday)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
                 )
             }
         }
@@ -922,75 +888,148 @@ private fun SummaryStatsCard(
     totalLoggedDays: Int,
     onWaterClick: () -> Unit
 ) {
-    CleanCard(
-        cornerRadius = 24.dp,
-        modifier = Modifier.fillMaxWidth()
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 18.dp, horizontal = 12.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            StatColumn(
-                value = workoutCount.toString(),
-                label = "今日运动记录",
-                goalMet = exerciseGoalMet,
-                modifier = Modifier.weight(1f)
-            )
-            StatColumn(
-                value = waterCups.toString(),
-                label = "今日饮水(点+1)",
-                goalMet = waterGoalMet,
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .bounceClickable(pressedScale = 0.92f, onClick = onWaterClick)
-            )
-            StatColumn(
-                value = streakDays.toString(),
-                label = if (totalLoggedDays > streakDays) "连续打卡(共${totalLoggedDays}天)" else "连续打卡天数",
-                goalMet = streakDays > 0,
-                modifier = Modifier.weight(1f)
-            )
-        }
+        BentoStatTile(
+            icon = Icons.AutoMirrored.Rounded.DirectionsRun,
+            iconBg = QingLvColors.MintSoft,
+            iconTint = QingLvColors.MintInk,
+            value = workoutCount.toString(),
+            unit = "次",
+            label = "运动记录",
+            goalMet = exerciseGoalMet,
+            modifier = Modifier.weight(1f)
+        )
+        BentoStatTile(
+            icon = Icons.Rounded.WaterDrop,
+            iconBg = QingLvColors.SkySoft,
+            iconTint = QingLvColors.SkyInk,
+            value = waterCups.toString(),
+            unit = "杯",
+            label = "饮水打卡",
+            goalMet = waterGoalMet,
+            badgeText = "+1",
+            badgeBg = QingLvColors.SkySoft,
+            badgeTint = QingLvColors.SkyInk,
+            modifier = Modifier.weight(1f),
+            onClick = onWaterClick
+        )
+        BentoStatTile(
+            icon = Icons.Rounded.LocalFireDepartment,
+            iconBg = QingLvColors.PeachSoft,
+            iconTint = QingLvColors.PeachInk,
+            value = streakDays.toString(),
+            unit = "天",
+            label = if (totalLoggedDays > streakDays) "连续·共${totalLoggedDays}天" else "连续打卡",
+            goalMet = streakDays > 0,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 
 @Composable
-private fun StatColumn(
+private fun BentoStatTile(
+    icon: ImageVector,
+    iconBg: Color,
+    iconTint: Color,
     value: String,
+    unit: String,
     label: String,
     goalMet: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    badgeText: String? = null,
+    badgeBg: Color = Color.Transparent,
+    badgeTint: Color = QingLvColors.InkMuted,
+    onClick: (() -> Unit)? = null
 ) {
-    Column(
-        modifier = modifier.padding(vertical = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    CleanCard(
+        cornerRadius = 20.dp,
+        modifier = modifier.then(
+            if (onClick != null) Modifier.bounceClickable(pressedScale = 0.94f, onClick = onClick)
+            else Modifier
+        )
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            AnimatedCounterText(
-                text = value,
-                fontSize = 25.sp,
-                color = QingLvColors.InkPrimary,
-                fontWeight = FontWeight.Bold
-            )
-            if (goalMet) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 13.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(iconBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                when {
+                    badgeText != null -> {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(badgeBg)
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = badgeText,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = badgeTint
+                            )
+                        }
+                    }
+                    goalMet -> {
+                        Icon(
+                            imageVector = Icons.Rounded.CheckCircle,
+                            contentDescription = "已达标",
+                            tint = QingLvColors.MintInk,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(verticalAlignment = Alignment.Bottom) {
+                AnimatedCounterText(
+                    text = value,
+                    fontSize = 23.sp,
+                    color = QingLvColors.InkPrimary,
+                    fontWeight = FontWeight.Bold
+                )
                 Spacer(modifier = Modifier.width(3.dp))
-                Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
-                    contentDescription = "已达标",
-                    tint = QingLvColors.MintInk,
-                    modifier = Modifier.size(15.dp)
+                Text(
+                    text = unit,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = QingLvColors.InkMuted,
+                    modifier = Modifier.padding(bottom = 3.dp)
                 )
             }
+
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = label,
+                fontSize = 11.sp,
+                color = QingLvColors.InkMuted,
+                maxLines = 1
+            )
         }
-        Spacer(modifier = Modifier.height(5.dp))
-        Text(
-            text = label,
-            fontSize = 11.sp,
-            color = QingLvColors.InkMuted
-        )
     }
 }
 
