@@ -28,7 +28,11 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import com.qinglv.health.data.DailyStatus
 import com.qinglv.health.data.TrendAnalytics
 import com.qinglv.health.data.TrendRange
@@ -76,9 +80,12 @@ fun WeightProgressCard(
                 Text("自定目标进度", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = QingLvColors.InkPrimary)
                 Text(
                     text = goal?.let { "${(it.fraction * 100).roundToInt()}%" } ?: "--",
-                    fontSize = 14.sp,
-                    color = QingLvColors.VioletPrimary,
-                    fontWeight = FontWeight.SemiBold
+                    style = TextStyle(
+                        fontSize = 14.sp,
+                        color = QingLvColors.VioletPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum"
+                    )
                 )
             }
             if (goal != null) {
@@ -115,19 +122,28 @@ private fun TrendSummaryTile(title: String, value: String, detail: String, modif
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(title, fontSize = 12.sp, color = QingLvColors.InkSecondary)
-        Text(value, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = QingLvColors.InkPrimary)
+        Text(
+            text = value,
+            style = TextStyle(
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold,
+                color = QingLvColors.InkPrimary,
+                fontFeatureSettings = "tnum"
+            )
+        )
         Text(detail, fontSize = 11.sp, color = QingLvColors.InkMuted)
     }
 }
 
 @Composable
 private fun TrendProgressTrack(fraction: Float, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(8.dp)).background(QingLvColors.InputSurface)) {
-        if (fraction > 0f) {
-            Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(6.dp)
-                .clip(RoundedCornerShape(8.dp)).background(QingLvColors.VioletPrimary))
-        }
-    }
+    SoftProgressBar(
+        progress = fraction,
+        height = 6.dp,
+        color = QingLvColors.VioletPrimary,
+        trackColor = QingLvColors.InputSurface,
+        modifier = modifier
+    )
 }
 
 @Composable
@@ -147,16 +163,20 @@ fun BodyHistoryCard(statuses: List<DailyStatus>, range: TrendRange, today: Local
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TrendAnalytics.BodyMetric.entries.forEach { metric ->
+                    val selected = metric == selectedMetric
                     Column(
                         modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
-                            .background(if (metric == selectedMetric) QingLvColors.VioletPrimary else QingLvColors.InputSurface)
+                            .background(if (selected) QingLvColors.VioletPrimary else QingLvColors.InputSurface)
                             .bounceClickable(pressedScale = 0.96f) { selectedMetric = metric }
                             .padding(vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text(metric.label, fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = if (metric == selectedMetric) Color.White else QingLvColors.InkSecondary)
+                        Text(
+                            metric.label,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (selected) QingLvColors.OnVioletPrimary else QingLvColors.InkSecondary
+                        )
                     }
                 }
             }
@@ -164,14 +184,30 @@ fun BodyHistoryCard(statuses: List<DailyStatus>, range: TrendRange, today: Local
                 Spacer(Modifier.height(16.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column {
-                        Text("${value(latest.value)} ${selectedMetric.unit}", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = QingLvColors.InkPrimary)
+                        Text(
+                            text = "${value(latest.value)} ${selectedMetric.unit}",
+                            style = TextStyle(
+                                fontSize = 25.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = QingLvColors.InkPrimary,
+                                fontFeatureSettings = "tnum"
+                            )
+                        )
                         Text("最新 · ${latest.date}", fontSize = 11.sp, color = QingLvColors.InkMuted)
                     }
                     if (series.size >= 2 && baseline != null) {
                         val delta = latest.value - baseline.value
                         val deltaUnit = if (selectedMetric == TrendAnalytics.BodyMetric.BODY_FAT) "个百分点" else selectedMetric.unit
                         Column(horizontalAlignment = Alignment.End) {
-                            Text("${if (delta > 0.05f) "+" else ""}${value(delta)} $deltaUnit", fontSize = 15.sp, color = QingLvColors.VioletPrimary)
+                            Text(
+                                text = "${if (delta > 0.05f) "+" else ""}${value(delta)} $deltaUnit",
+                                style = TextStyle(
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = QingLvColors.VioletPrimary,
+                                    fontFeatureSettings = "tnum"
+                                )
+                            )
                             Text("选区首末变化", fontSize = 11.sp, color = QingLvColors.InkMuted)
                         }
                     }
@@ -184,8 +220,9 @@ fun BodyHistoryCard(statuses: List<DailyStatus>, range: TrendRange, today: Local
                 }
             } else {
                 val start = range.days?.let { today.minusDays(it.toLong() - 1) } ?: series.first().date
-                MetricTrendChart(series, start, today, Modifier.height(120.dp).fillMaxWidth())
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                MetricTrendChart(series, start, today, Modifier.height(126.dp).fillMaxWidth())
+                Spacer(Modifier.height(4.dp))
+                Row(Modifier.fillMaxWidth().padding(start = 38.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(start.toString().takeLast(5), color = QingLvColors.InkMuted, fontSize = 11.sp)
                     Text("${series.size} 天有记录", color = QingLvColors.InkMuted, fontSize = 11.sp)
                     Text(today.toString().takeLast(5), color = QingLvColors.InkMuted, fontSize = 11.sp)
@@ -206,26 +243,52 @@ private fun MetricTrendChart(points: List<TrendAnalytics.MetricPoint>, start: Lo
     val maxValue = points.maxOf { it.value }
     val margin = ((maxValue - minValue) * 0.12f).coerceAtLeast(0.3f)
     val low = minValue - margin
-    val span = (maxValue + margin - low).coerceAtLeast(0.6f)
-    Canvas(modifier) {
-        val pad = 8.dp.toPx()
-        val w = (size.width - 2 * pad).coerceAtLeast(1f)
-        val h = (size.height - 2 * pad).coerceAtLeast(1f)
-        repeat(3) { idx ->
-            val y = pad + h * idx / 2f
-            drawLine(gridColor, Offset(pad, y), Offset(pad + w, y), strokeWidth = 1.dp.toPx())
+    val high = maxValue + margin
+    val span = (high - low).coerceAtLeast(0.6f)
+    val mid = (high + low) / 2f
+
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        Column(
+            modifier = Modifier
+                .width(34.dp)
+                .fillMaxHeight()
+                .padding(vertical = 2.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+            horizontalAlignment = Alignment.End
+        ) {
+            listOf(high, mid, low).forEach { tick ->
+                Text(
+                    text = String.format(Locale.US, "%.1f", tick),
+                    style = TextStyle(
+                        fontSize = 10.sp,
+                        color = QingLvColors.InkMuted,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    maxLines = 1
+                )
+            }
         }
-        val positions = points.map { p ->
-            Offset(pad + w * TrendAnalytics.xFraction(p.date, start, end), pad + h * (1f - (p.value - low) / span))
-        }
-        positions.zipWithNext().forEachIndexed { idx, (p1, p2) ->
-            val gap = ChronoUnit.DAYS.between(points[idx].date, points[idx + 1].date)
-            drawLine(lineColor, p1, p2, strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round,
-                pathEffect = if (gap > 1) PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()), 0f) else null)
-        }
-        positions.forEach {
-            drawCircle(pointBackdrop, 4.dp.toPx(), it)
-            drawCircle(lineColor, 2.5.dp.toPx(), it)
+        Spacer(Modifier.width(4.dp))
+        Canvas(Modifier.weight(1f).fillMaxHeight()) {
+            val pad = 8.dp.toPx()
+            val w = (size.width - 2 * pad).coerceAtLeast(1f)
+            val h = (size.height - 2 * pad).coerceAtLeast(1f)
+            repeat(3) { idx ->
+                val y = pad + h * idx / 2f
+                drawLine(gridColor, Offset(pad, y), Offset(pad + w, y), strokeWidth = 1.dp.toPx())
+            }
+            val positions = points.map { p ->
+                Offset(pad + w * TrendAnalytics.xFraction(p.date, start, end), pad + h * (1f - (p.value - low) / span))
+            }
+            positions.zipWithNext().forEachIndexed { idx, (p1, p2) ->
+                val gap = ChronoUnit.DAYS.between(points[idx].date, points[idx + 1].date)
+                drawLine(lineColor, p1, p2, strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round,
+                    pathEffect = if (gap > 1) PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx()), 0f) else null)
+            }
+            positions.forEach {
+                drawCircle(pointBackdrop, 4.dp.toPx(), it)
+                drawCircle(lineColor, 2.5.dp.toPx(), it)
+            }
         }
     }
 }
@@ -240,10 +303,26 @@ fun WeeklyCoverageCard(coverage: TrendAnalytics.WeeklyCoverage, today: LocalDate
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
-                    Text("${coverage.recordedDays}/${coverage.totalDays} 天", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = QingLvColors.InkPrimary)
+                    Text(
+                        text = "${coverage.recordedDays}/${coverage.totalDays} 天",
+                        style = TextStyle(
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = QingLvColors.InkPrimary,
+                            fontFeatureSettings = "tnum"
+                        )
+                    )
                     Text("至少有一项健康记录", fontSize = 12.sp, color = QingLvColors.InkSecondary)
                 }
-                Text("${(100f * coverage.recordedDays / coverage.totalDays.coerceAtLeast(1)).roundToInt()}%", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = QingLvColors.VioletPrimary)
+                Text(
+                    text = "${(100f * coverage.recordedDays / coverage.totalDays.coerceAtLeast(1)).roundToInt()}%",
+                    style = TextStyle(
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = QingLvColors.VioletPrimary,
+                        fontFeatureSettings = "tnum"
+                    )
+                )
             }
             Spacer(Modifier.height(10.dp))
             TrendProgressTrack(coverage.recordedDays.toFloat() / coverage.totalDays.coerceAtLeast(1))
@@ -280,7 +359,16 @@ private fun CoverageRow(label: String, count: Int?, total: Int) {
             TrendProgressTrack(if (count != null && total > 0) count.toFloat() / total else 0f)
         }
         Spacer(Modifier.width(10.dp))
-        Text(if (count != null && total > 0) "$count/$total 天" else "--", fontSize = 12.sp,
-            fontWeight = FontWeight.Medium, color = QingLvColors.InkPrimary, modifier = Modifier.width(52.dp))
+        Text(
+            text = if (count != null && total > 0) "$count/$total 天" else "--",
+            style = TextStyle(
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = QingLvColors.InkPrimary,
+                fontFeatureSettings = "tnum",
+                textAlign = TextAlign.End
+            ),
+            modifier = Modifier.width(52.dp)
+        )
     }
 }

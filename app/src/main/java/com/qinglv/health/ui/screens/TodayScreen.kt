@@ -37,9 +37,8 @@ import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.SelfImprovement
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import com.qinglv.health.ui.components.HealthConnectSummaryCard
 import androidx.compose.runtime.Composable
@@ -50,7 +49,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -66,7 +64,10 @@ import com.qinglv.health.ui.HealthUiState
 import com.qinglv.health.ui.components.AnimatedCounterText
 import com.qinglv.health.ui.components.AvatarBadge
 import com.qinglv.health.ui.components.CleanCard
+import com.qinglv.health.ui.components.SoftIconButton
+import com.qinglv.health.ui.components.SoftProgressBar
 import com.qinglv.health.ui.components.bounceClickable
+import com.qinglv.health.ui.components.mainTabBottomPadding
 import com.qinglv.health.ui.theme.QingLvColors
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -97,7 +98,7 @@ fun TodayScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 116.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = mainTabBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
@@ -376,20 +377,14 @@ private fun WeekStrip(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .clip(CircleShape)
-                .bounceClickable(pressedScale = 0.86f, onClick = onPreviousWeek),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.ChevronLeft,
-                contentDescription = "上一周",
-                tint = QingLvColors.InkMuted,
-                modifier = Modifier.size(20.dp)
-            )
-        }
+        SoftIconButton(
+            icon = Icons.Rounded.ChevronLeft,
+            contentDescription = "上一周",
+            tint = QingLvColors.InkMuted,
+            touchSize = 40.dp,
+            iconSize = 20.dp,
+            onClick = onPreviousWeek
+        )
 
         Row(
             modifier = Modifier.weight(1f),
@@ -407,7 +402,7 @@ private fun WeekStrip(
                     label = "dayCircleBg"
                 )
                 val dayTextColor by animateColorAsState(
-                    targetValue = if (isSelected) Color.White else QingLvColors.InkPrimary,
+                    targetValue = if (isSelected) QingLvColors.OnVioletPrimary else QingLvColors.InkPrimary,
                     animationSpec = tween(200),
                     label = "dayTextColor"
                 )
@@ -462,20 +457,15 @@ private fun WeekStrip(
             }
         }
 
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .clip(CircleShape)
-                .bounceClickable(enabled = canGoNextWeek, pressedScale = 0.86f, onClick = onNextWeek),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = "下一周",
-                tint = if (canGoNextWeek) QingLvColors.InkMuted else QingLvColors.DividerLight,
-                modifier = Modifier.size(20.dp)
-            )
-        }
+        SoftIconButton(
+            icon = Icons.Rounded.ChevronRight,
+            contentDescription = "下一周",
+            enabled = canGoNextWeek,
+            tint = if (canGoNextWeek) QingLvColors.InkMuted else QingLvColors.DividerLight,
+            touchSize = 40.dp,
+            iconSize = 20.dp,
+            onClick = onNextWeek
+        )
     }
 }
 
@@ -492,16 +482,10 @@ private fun HeroHealthCard(
             QingLvColors.PlumHeroEnd
         )
     )
-    val calProgress by animateFloatAsState(
-        targetValue = (uiState.totalCaloriesIn.toFloat() / uiState.goals.dailyCalorieTarget.coerceAtLeast(1)).coerceIn(0f, 1f),
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow),
-        label = "heroCalProgress"
-    )
-    val exProgress by animateFloatAsState(
-        targetValue = (uiState.totalExerciseMinutes.toFloat() / uiState.goals.dailyExerciseMinutesTarget.coerceAtLeast(1)).coerceIn(0f, 1f),
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow),
-        label = "heroExProgress"
-    )
+    val overCalorieTarget = uiState.calorieExceeded > 0
+    val warmAlertColor = Color(0xFFFFB07C)
+    val calProgress = (uiState.totalCaloriesIn.toFloat() / uiState.goals.dailyCalorieTarget.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val exProgress = (uiState.totalExerciseMinutes.toFloat() / uiState.goals.dailyExerciseMinutesTarget.coerceAtLeast(1)).coerceIn(0f, 1f)
 
     Box(
         modifier = Modifier
@@ -510,7 +494,7 @@ private fun HeroHealthCard(
             .background(heroGradient)
     ) {
         Canvas(modifier = Modifier.matchParentSize()) {
-            val center = Offset(x = size.width * 0.84f, y = size.height * 0.36f)
+            val center = Offset(x = size.width * 0.84f, y = size.height * 0.34f)
             drawCircle(
                 color = Color.White.copy(alpha = 0.045f),
                 radius = size.minDimension * 0.46f,
@@ -527,7 +511,7 @@ private fun HeroHealthCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(22.dp)
+                .padding(20.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -537,17 +521,21 @@ private fun HeroHealthCard(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = 0.13f))
+                        .background(
+                            if (overCalorieTarget) warmAlertColor.copy(alpha = 0.16f)
+                            else Color.White.copy(alpha = 0.13f)
+                        )
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        text = if (uiState.totalCaloriesBurned > 0) {
-                            "净摄入 ${uiState.netCalories} · 还可吃 ${uiState.calorieRemaining} kcal"
-                        } else {
-                            "今日热量余量 ${uiState.calorieRemaining} kcal"
+                        text = when {
+                            overCalorieTarget -> "净摄入超出目标 ${uiState.calorieExceeded} kcal"
+                            uiState.totalCaloriesBurned > 0 ->
+                                "净摄入 ${uiState.netCalories} · 还可吃 ${uiState.calorieRemaining} kcal"
+                            else -> "今日热量余量 ${uiState.calorieRemaining} kcal"
                         },
                         fontSize = 12.sp,
-                        color = QingLvColors.LimeAccent,
+                        color = if (overCalorieTarget) warmAlertColor else QingLvColors.LimeAccent,
                         fontWeight = FontWeight.Medium
                     )
                 }
@@ -561,35 +549,19 @@ private fun HeroHealthCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = "目标与设置",
-                        tint = Color.White.copy(alpha = 0.9f),
-                        modifier = Modifier.size(20.dp)
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = "调整健康目标",
+                        tint = Color.White.copy(alpha = 0.92f),
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = "给身体一点\n温柔的坚持",
-                fontSize = 26.sp,
-                lineHeight = 34.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "体重 · 运动 · 饮食 · 记录每一次自律",
-                fontSize = 13.sp,
-                color = QingLvColors.HeroSubtext
-            )
 
             Spacer(modifier = Modifier.height(18.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 HeroMetric(
                     modifier = Modifier.weight(1f),
@@ -601,7 +573,8 @@ private fun HeroHealthCard(
                     modifier = Modifier.weight(1f),
                     value = uiState.totalCaloriesIn.toString(),
                     label = "摄入 / ${uiState.goals.dailyCalorieTarget}",
-                    progress = calProgress
+                    progress = calProgress,
+                    progressColor = if (overCalorieTarget) warmAlertColor else QingLvColors.LimeAccent
                 )
                 HeroMetric(
                     modifier = Modifier.weight(1f),
@@ -611,21 +584,21 @@ private fun HeroHealthCard(
                 )
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
-                    .clip(RoundedCornerShape(28.dp))
+                    .height(50.dp)
+                    .clip(RoundedCornerShape(26.dp))
                     .background(QingLvColors.LimeAccent)
                     .bounceClickable(pressedScale = 0.96f, onClick = onPrimaryActionClick),
                 contentAlignment = Alignment.Center
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "记录今日健康状态",
-                        fontSize = 16.sp,
+                        text = "快速记录今日状态",
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = QingLvColors.InkOnLime
                     )
@@ -634,7 +607,7 @@ private fun HeroHealthCard(
                         imageVector = Icons.Rounded.PlayArrow,
                         contentDescription = null,
                         tint = QingLvColors.InkOnLime,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
@@ -647,32 +620,30 @@ private fun HeroMetric(
     modifier: Modifier = Modifier,
     value: String,
     label: String,
-    progress: Float?
+    progress: Float?,
+    progressColor: Color = QingLvColors.LimeAccent
 ) {
     Column(modifier = modifier) {
         AnimatedCounterText(
             text = value,
-            fontSize = 24.sp,
+            fontSize = 26.sp,
             color = Color.White,
             fontWeight = FontWeight.Bold
         )
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(3.dp))
         Text(
             text = label,
             fontSize = 11.sp,
             color = QingLvColors.HeroSubtext
         )
         if (progress != null) {
-            Spacer(modifier = Modifier.height(6.dp))
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier
-                    .fillMaxWidth(0.85f)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp)),
-                color = QingLvColors.LimeAccent,
+            Spacer(modifier = Modifier.height(7.dp))
+            SoftProgressBar(
+                progress = progress,
+                height = 4.dp,
+                color = progressColor,
                 trackColor = Color.White.copy(alpha = 0.16f),
-                strokeCap = StrokeCap.Round
+                modifier = Modifier.fillMaxWidth(0.88f)
             )
         }
     }
@@ -923,20 +894,15 @@ fun RecordItemCard(
                     color = QingLvColors.InkMuted
                 )
             }
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .bounceClickable(pressedScale = 0.85f, onClick = onDelete),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = "删除",
-                    tint = QingLvColors.InkMuted,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            Spacer(modifier = Modifier.width(8.dp))
+            SoftIconButton(
+                icon = Icons.Rounded.DeleteOutline,
+                contentDescription = "删除",
+                tint = QingLvColors.InkMuted,
+                touchSize = 40.dp,
+                iconSize = 20.dp,
+                onClick = onDelete
+            )
         }
     }
 }

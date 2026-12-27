@@ -1,9 +1,6 @@
 package com.qinglv.health.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,21 +17,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,7 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,8 +58,13 @@ import com.qinglv.health.ui.components.AnimatedCounterText
 import com.qinglv.health.ui.components.CleanCard
 import com.qinglv.health.ui.components.MealComboCard
 import com.qinglv.health.ui.components.MealComboNameDialog
+import com.qinglv.health.ui.components.SoftIconButton
+import com.qinglv.health.ui.components.SoftProgressBar
+import com.qinglv.health.ui.components.SoftTextAction
 import com.qinglv.health.ui.components.bounceClickable
+import com.qinglv.health.ui.components.defaultMealTypeForNow
 import com.qinglv.health.ui.components.dietIO
+import com.qinglv.health.ui.components.mainTabBottomPadding
 import com.qinglv.health.ui.theme.QingLvColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -114,16 +113,13 @@ fun DietScreen(
     val totalFat = uiState.dayMeals.sumOf { it.fatG }
     val calorieTarget = uiState.goals.dailyCalorieTarget.coerceAtLeast(1)
     val rawProgress = (uiState.totalCaloriesIn.toFloat() / calorieTarget).coerceIn(0f, 1f)
-    val animatedProgress by animateFloatAsState(
-        targetValue = rawProgress,
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow),
-        label = "calorieProgress"
-    )
+    val overCalorieTarget = uiState.calorieExceeded > 0
+    val warmAlertColor = Color(0xFFFFB07C)
     val groupedMeals = remember(uiState.dayMeals) { uiState.dayMeals.groupBy { it.mealType } }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 116.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = mainTabBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
@@ -132,18 +128,26 @@ fun DietScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "饮食与饮水",
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = QingLvColors.InkPrimary
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "饮食与饮水",
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = QingLvColors.InkPrimary
+                    )
+                    Text(
+                        text = if (uiState.isTodaySelected) "今日饮食记录 · 热量与营养素参考"
+                        else "${dateLabel}饮食记录 · 历史日期",
+                        fontSize = 12.sp,
+                        color = if (uiState.isTodaySelected) QingLvColors.InkMuted else QingLvColors.VioletPrimary
+                    )
+                }
 
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(16.dp))
                         .background(QingLvColors.VioletSoft)
-                        .bounceClickable(pressedScale = 0.93f) { onAddCustomMeal(MealType.LUNCH) }
+                        .bounceClickable(pressedScale = 0.93f) { onAddCustomMeal(defaultMealTypeForNow()) }
                         .padding(horizontal = 14.dp, vertical = 10.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -171,7 +175,7 @@ fun DietScreen(
                 cornerRadius = 18.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .bounceClickable(pressedScale = 0.98f) { onOpenFoodSearch(MealType.LUNCH) }
+                    .bounceClickable(pressedScale = 0.98f) { onOpenFoodSearch(defaultMealTypeForNow()) }
             ) {
                 Row(
                     modifier = Modifier
@@ -241,13 +245,17 @@ fun DietScreen(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(Color.White.copy(alpha = 0.14f))
+                                .background(
+                                    if (overCalorieTarget) warmAlertColor.copy(alpha = 0.16f)
+                                    else Color.White.copy(alpha = 0.14f)
+                                )
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Text(
-                                text = "目标余量 ${uiState.calorieRemaining} kcal",
+                                text = if (overCalorieTarget) "超出目标 ${uiState.calorieExceeded} kcal"
+                                else "目标余量 ${uiState.calorieRemaining} kcal",
                                 fontSize = 12.sp,
-                                color = QingLvColors.LimeAccent,
+                                color = if (overCalorieTarget) warmAlertColor else QingLvColors.LimeAccent,
                                 fontWeight = FontWeight.Medium
                             )
                         }
@@ -263,15 +271,11 @@ fun DietScreen(
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
-                    LinearProgressIndicator(
-                        progress = { animatedProgress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(10.dp)
-                            .clip(RoundedCornerShape(5.dp)),
-                        color = QingLvColors.LimeAccent,
-                        trackColor = Color.White.copy(alpha = 0.16f),
-                        strokeCap = StrokeCap.Round
+                    SoftProgressBar(
+                        progress = rawProgress,
+                        height = 9.dp,
+                        color = if (overCalorieTarget) warmAlertColor else QingLvColors.LimeAccent,
+                        trackColor = Color.White.copy(alpha = 0.16f)
                     )
 
                     Spacer(modifier = Modifier.height(18.dp))
@@ -342,36 +346,24 @@ fun DietScreen(
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(QingLvColors.InputSurface)
-                                .bounceClickable(pressedScale = 0.86f) { onAdjustWater(-1) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Remove,
-                                contentDescription = "减少一杯",
-                                tint = QingLvColors.InkSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(QingLvColors.VioletPrimary)
-                                .bounceClickable(pressedScale = 0.86f) { onAdjustWater(1) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = "增加一杯",
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        SoftIconButton(
+                            icon = Icons.Rounded.Remove,
+                            contentDescription = "减少一杯",
+                            tint = QingLvColors.InkSecondary,
+                            containerColor = QingLvColors.InputSurface,
+                            touchSize = 38.dp,
+                            iconSize = 18.dp,
+                            onClick = { onAdjustWater(-1) }
+                        )
+                        SoftIconButton(
+                            icon = Icons.Rounded.Add,
+                            contentDescription = "增加一杯",
+                            tint = QingLvColors.OnVioletPrimary,
+                            containerColor = QingLvColors.VioletPrimary,
+                            touchSize = 38.dp,
+                            iconSize = 18.dp,
+                            onClick = { onAdjustWater(1) }
+                        )
                     }
                 }
             }
@@ -406,13 +398,27 @@ fun DietScreen(
                                     )
                                 }
                             ) {
-                                Text(
-                                    text = "♥ ${fav.name} (${fav.calories})",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = QingLvColors.PeachInk,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Favorite,
+                                        contentDescription = null,
+                                        tint = QingLvColors.PeachInk,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = "${fav.name} · ${fav.calories}",
+                                        style = TextStyle(
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = QingLvColors.PeachInk,
+                                            fontFeatureSettings = "tnum"
+                                        )
+                                    )
+                                }
                             }
                         }
                     }
@@ -450,10 +456,13 @@ fun DietScreen(
                                 }
                             ) {
                                 Text(
-                                    text = "+ ${meal.name} (${meal.calories}kcal)",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = QingLvColors.InkPrimary,
+                                    text = "+ ${meal.name} (${meal.calories} kcal)",
+                                    style = TextStyle(
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = QingLvColors.InkPrimary,
+                                        fontFeatureSettings = "tnum"
+                                    ),
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                                 )
                             }
@@ -568,36 +577,41 @@ fun DietScreen(
                                 }
                             }
 
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(QingLvColors.PeachSoft)
-                                    .bounceClickable(pressedScale = 0.90f) { onOpenFoodSearch(type) }
-                                    .padding(horizontal = 11.dp, vertical = 6.dp)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
+                                if (itemsForGroup.isNotEmpty()) {
+                                    SoftTextAction(
+                                        text = "存组合",
+                                        enabled = !busyCombos,
+                                        containerColor = QingLvColors.VioletSoft,
+                                        contentColor = QingLvColors.VioletPrimary,
+                                        fontSize = 12.sp,
+                                        horizontalPadding = 10.dp,
+                                        verticalPadding = 6.dp,
+                                        onClick = {
+                                            val draft = MealCombo(
+                                                id = UUID.randomUUID().toString(),
+                                                name = "常吃${type.label}",
+                                                mealType = type,
+                                                items = itemsForGroup.map { ComboFood.fromMeal(it) }
+                                            )
+                                            if (draft.isValid) comboDialog = draft
+                                            else comboError = "这餐含过多项目或无效数值，暂时无法保存组合。"
+                                        }
+                                    )
+                                }
+                                SoftTextAction(
                                     text = "+ 添加",
+                                    containerColor = QingLvColors.PeachSoft,
+                                    contentColor = QingLvColors.PeachInk,
                                     fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = QingLvColors.PeachInk
+                                    horizontalPadding = 11.dp,
+                                    verticalPadding = 6.dp,
+                                    onClick = { onOpenFoodSearch(type) }
                                 )
                             }
-                        }
-
-                        if (itemsForGroup.isNotEmpty()) {
-                            TextButton(
-                                enabled = !busyCombos,
-                                onClick = {
-                                    val draft = MealCombo(
-                                        id = UUID.randomUUID().toString(),
-                                        name = "常吃${type.label}",
-                                        mealType = type,
-                                        items = itemsForGroup.map { ComboFood.fromMeal(it) }
-                                    )
-                                    if (draft.isValid) comboDialog = draft
-                                    else comboError = "这餐含过多项目或无效数值，暂时无法保存组合。"
-                                }
-                            ) { Text("保存组合", color = QingLvColors.VioletPrimary, fontSize = 12.sp) }
                         }
 
                         AnimatedVisibility(visible = isExpanded && itemsForGroup.isNotEmpty()) {
@@ -631,24 +645,22 @@ fun DietScreen(
                                             )
                                             Text(
                                                 text = "${meal.calories} kcal$macroText",
-                                                fontSize = 12.sp,
-                                                color = QingLvColors.InkMuted
+                                                style = TextStyle(
+                                                    fontSize = 12.sp,
+                                                    color = QingLvColors.InkMuted,
+                                                    fontFeatureSettings = "tnum"
+                                                )
                                             )
                                         }
-                                        Box(
-                                            modifier = Modifier
-                                                .size(32.dp)
-                                                .clip(CircleShape)
-                                                .bounceClickable(pressedScale = 0.85f) { onDeleteMeal(meal) },
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.DeleteOutline,
-                                                contentDescription = "删除",
-                                                tint = QingLvColors.InkMuted,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        SoftIconButton(
+                                            icon = Icons.Rounded.DeleteOutline,
+                                            contentDescription = "删除",
+                                            tint = QingLvColors.InkMuted,
+                                            touchSize = 40.dp,
+                                            iconSize = 19.dp,
+                                            onClick = { onDeleteMeal(meal) }
+                                        )
                                     }
                                 }
                             }
@@ -722,9 +734,12 @@ private fun MacroPill(label: String, value: String) {
     Column {
         Text(
             text = value,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color.White
+            style = TextStyle(
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                fontFeatureSettings = "tnum"
+            )
         )
         Text(
             text = label,

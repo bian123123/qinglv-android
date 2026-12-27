@@ -1,10 +1,14 @@
 package com.qinglv.health.ui.screens
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -62,6 +67,7 @@ import com.qinglv.health.ui.components.BodyHistoryCard
 import com.qinglv.health.ui.components.WeeklyCoverageCard
 import com.qinglv.health.ui.components.WeightProgressCard
 import com.qinglv.health.ui.components.bounceClickable
+import com.qinglv.health.ui.components.mainTabBottomPadding
 import com.qinglv.health.ui.theme.QingLvColors
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -116,7 +122,7 @@ fun TrendsScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 116.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = mainTabBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
@@ -291,7 +297,7 @@ fun TrendsScreen(
                                     label = "rangeBg"
                                 )
                                 val chipText by animateColorAsState(
-                                    targetValue = if (active) Color.White else QingLvColors.InkMuted,
+                                    targetValue = if (active) QingLvColors.OnVioletPrimary else QingLvColors.InkMuted,
                                     animationSpec = tween(200),
                                     label = "rangeText"
                                 )
@@ -300,7 +306,7 @@ fun TrendsScreen(
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(chipBg)
                                         .bounceClickable(pressedScale = 0.92f) { selectedRange = range }
-                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
                                 ) {
                                     Text(
                                         text = range.label,
@@ -322,7 +328,7 @@ fun TrendsScreen(
                         unit = unit,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(246.dp)
+                            .height(254.dp)
                     )
                 }
             }
@@ -362,13 +368,13 @@ fun TrendsScreen(
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(if (active) QingLvColors.VioletPrimary else QingLvColors.InputSurface)
                                         .bounceClickable(pressedScale = 0.92f) { weeklyChartMode = idx }
-                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                                        .padding(horizontal = 10.dp, vertical = 5.dp)
                                 ) {
                                     Text(
                                         text = label,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (active) Color.White else QingLvColors.InkMuted
+                                        color = if (active) QingLvColors.OnVioletPrimary else QingLvColors.InkMuted
                                     )
                                 }
                             }
@@ -397,14 +403,14 @@ fun TrendsScreen(
                         WeeklyMiniStat("近7天运动(分)", "$weekTotalMinutes")
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
                     WeeklyBarChart(
                         summaries = currentWeek,
                         isExerciseMode = weeklyChartMode == 1,
                         targetValue = if (weeklyChartMode == 1) uiState.goals.dailyExerciseMinutesTarget else uiState.goals.dailyCalorieTarget,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(132.dp)
+                            .height(156.dp)
                     )
                 }
             }
@@ -579,7 +585,9 @@ private fun InteractiveWeightTrendChart(
     // Keep recorded changes legible; a distant goal must not flatten the actual data.
     val minW = valueMin - padMargin
     val maxW = valueMax + padMargin
+    val midW = (minW + maxW) / 2f
     val span = (maxW - minW).coerceAtLeast(1f)
+    val targetInViewport = targetDisplay.isFinite() && targetDisplay in minW..maxW
 
     val dividerColor = QingLvColors.DividerLight
     val lineColor = QingLvColors.VioletPrimary
@@ -598,106 +606,166 @@ private fun InteractiveWeightTrendChart(
             TrendLegend("7 日均线", meanColor)
         }
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column {
-                Text("${resolvedEntry.date} · ${WeightConverter.formatWithUnit(resolvedEntry.kg, unit)}",
-                    fontSize = 12.sp, fontWeight = FontWeight.Medium, color = lineColor)
-                Text(focusedMean?.let { "均值 ${WeightConverter.formatWithUnit(it.kg, unit)} · ${it.count}/7 天" } ?: "暂无均值",
-                    fontSize = 11.sp, color = meanColor)
+                Text(
+                    text = "${resolvedEntry.date} · ${WeightConverter.formatWithUnit(resolvedEntry.kg, unit)}",
+                    style = TextStyle(
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = lineColor,
+                        fontFeatureSettings = "tnum"
+                    )
+                )
+                Text(
+                    text = focusedMean?.let { "均值 ${WeightConverter.formatWithUnit(it.kg, unit)} · ${it.count}/7 天" } ?: "暂无均值",
+                    style = TextStyle(
+                        fontSize = 11.sp,
+                        color = meanColor,
+                        fontFeatureSettings = "tnum"
+                    )
+                )
             }
             Text(
-                text = "目标 ${WeightConverter.formatWithUnit(targetWeightKg, unit)}",
-                fontSize = 11.sp,
-                color = targetColor
+                text = if (targetInViewport) "目标 ${WeightConverter.formatWithUnit(targetWeightKg, unit)} · 虚线"
+                else "目标 ${WeightConverter.formatWithUnit(targetWeightKg, unit)}（图外）",
+                style = TextStyle(
+                    fontSize = 11.sp,
+                    color = targetColor,
+                    fontFeatureSettings = "tnum"
+                )
             )
         }
-        Box(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
-                .pointerInput(fractions) {
-                    detectTapGestures { offset ->
-                        val padH = 12.dp.toPx()
-                        val chartW = (size.width - padH * 2).coerceAtLeast(1f)
-                        val ratio = ((offset.x - padH) / chartW).coerceIn(0f, 1f)
-                        val idx = fractions.indices.minByOrNull { abs(fractions[it] - ratio) } ?: 0
-                        if (scrubbedIndex != idx) {
-                            if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            scrubbedIndex = idx
-                        }
-                    }
+                .weight(1f),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Compact Y-axis ticks aligned with the 3 horizontal grid lines
+            Column(
+                modifier = Modifier
+                    .width(36.dp)
+                    .fillMaxHeight()
+                    .padding(vertical = 4.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End
+            ) {
+                listOf(maxW, midW, minW).forEach { tick ->
+                    Text(
+                        text = String.format(Locale.US, "%.1f", tick),
+                        style = TextStyle(
+                            fontSize = 10.sp,
+                            color = QingLvColors.InkMuted,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        maxLines = 1
+                    )
                 }
-                .pointerInput(fractions) {
-                    detectHorizontalDragGestures(
-                        onHorizontalDrag = { change, _ ->
+            }
+            Spacer(modifier = Modifier.width(4.dp))
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .pointerInput(fractions) {
+                        fun selectAt(x: Float, widthPx: Int) {
                             val padH = 12.dp.toPx()
-                            val chartW = (size.width - padH * 2).coerceAtLeast(1f)
-                            val ratio = ((change.position.x - padH) / chartW).coerceIn(0f, 1f)
+                            val chartW = (widthPx - padH * 2).coerceAtLeast(1f)
+                            val ratio = ((x - padH) / chartW).coerceIn(0f, 1f)
                             val idx = fractions.indices.minByOrNull { abs(fractions[it] - ratio) } ?: 0
                             if (scrubbedIndex != idx) {
                                 if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 scrubbedIndex = idx
                             }
                         }
-                    )
-                }
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val padTop = 12.dp.toPx()
-                val padBottom = 12.dp.toPx()
-                val padH = 12.dp.toPx()
-                val chartW = (size.width - padH * 2).coerceAtLeast(1f)
-                val chartH = (size.height - padTop - padBottom).coerceAtLeast(1f)
-                fun pos(index: Int, value: Float): Offset =
-                    Offset(padH + chartW * fractions[index], padTop + chartH * (1f - (value - minW) / span))
-                repeat(3) { i ->
-                    val y = padTop + chartH * i / 2f
-                    drawLine(dividerColor, Offset(padH, y), Offset(padH + chartW, y), strokeWidth = 1.dp.toPx())
-                }
-                if (targetDisplay.isFinite() && targetDisplay in minW..maxW) {
-                    val targetY = padTop + chartH * (1f - (targetDisplay - minW) / span)
-                    drawLine(targetColor.copy(alpha = 0.55f), Offset(padH, targetY),
-                        Offset(padH + chartW, targetY), strokeWidth = 1.5.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f))
-                }
-                val points = values.mapIndexed { idx, value -> pos(idx, value) }
-                points.zipWithNext().forEachIndexed { idx, (first, last) ->
-                    val gap = ChronoUnit.DAYS.between(entries[idx].date, entries[idx + 1].date)
-                    drawLine(lineColor, first, last, strokeWidth = 2.6.dp.toPx(), cap = StrokeCap.Round,
-                        pathEffect = if (gap > 1) PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()), 0f) else null)
-                }
-                for (i in 0 until meanValues.lastIndex) {
-                    val v1 = meanValues[i] ?: continue
-                    val v2 = meanValues[i + 1] ?: continue
-                    // Do not bridge periods whose trailing calendar windows don't overlap.
-                    if (ChronoUnit.DAYS.between(entries[i].date, entries[i + 1].date) <= 6) {
-                        drawLine(meanColor, pos(i, v1), pos(i + 1, v2), strokeWidth = 2.dp.toPx(),
-                            cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(), 4.dp.toPx()), 0f))
+
+                        // Claim horizontal scrubs so the parent HorizontalPager never steals chart gestures,
+                        // while still allowing vertical LazyColumn scrolling cleanly.
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            selectAt(down.position.x, size.width)
+                            val startX = down.position.x
+                            val startY = down.position.y
+                            var lockedHorizontal = false
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+                                val dx = abs(change.position.x - startX)
+                                val dy = abs(change.position.y - startY)
+                                if (!lockedHorizontal) {
+                                    if (dx > 6f && dx >= dy) {
+                                        lockedHorizontal = true
+                                    } else if (dy > 16f && dy > dx * 1.4f) {
+                                        break
+                                    }
+                                }
+                                if (lockedHorizontal) {
+                                    change.consume()
+                                    selectAt(change.position.x, size.width)
+                                }
+                            }
+                        }
                     }
-                }
-                meanValues.forEachIndexed { idx, value ->
-                    if (value != null) drawCircle(meanColor, 2.dp.toPx(), pos(idx, value))
-                }
-                scrubbedIndex?.let { idx ->
-                    val pt = points.getOrNull(idx)
-                    if (pt != null) drawLine(lineColor.copy(alpha = 0.4f), Offset(pt.x, padTop),
-                        Offset(pt.x, padTop + chartH), strokeWidth = 1.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f))
-                }
-                points.forEachIndexed { idx, pt ->
-                    val highlighted = idx == (scrubbedIndex ?: points.lastIndex)
-                    drawCircle(pointBackdrop, if (highlighted) 6.dp.toPx() else 3.5.dp.toPx(), pt)
-                    drawCircle(if (highlighted) activeNodeColor else lineColor, if (highlighted) 4.dp.toPx() else 2.3.dp.toPx(), pt)
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val padTop = 12.dp.toPx()
+                    val padBottom = 12.dp.toPx()
+                    val padH = 12.dp.toPx()
+                    val chartW = (size.width - padH * 2).coerceAtLeast(1f)
+                    val chartH = (size.height - padTop - padBottom).coerceAtLeast(1f)
+                    fun pos(index: Int, value: Float): Offset =
+                        Offset(padH + chartW * fractions[index], padTop + chartH * (1f - (value - minW) / span))
+                    repeat(3) { i ->
+                        val y = padTop + chartH * i / 2f
+                        drawLine(dividerColor, Offset(padH, y), Offset(padH + chartW, y), strokeWidth = 1.dp.toPx())
+                    }
+                    if (targetInViewport) {
+                        val targetY = padTop + chartH * (1f - (targetDisplay - minW) / span)
+                        drawLine(targetColor.copy(alpha = 0.55f), Offset(padH, targetY),
+                            Offset(padH + chartW, targetY), strokeWidth = 1.5.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f))
+                    }
+                    val points = values.mapIndexed { idx, value -> pos(idx, value) }
+                    points.zipWithNext().forEachIndexed { idx, (first, last) ->
+                        val gap = ChronoUnit.DAYS.between(entries[idx].date, entries[idx + 1].date)
+                        drawLine(lineColor, first, last, strokeWidth = 2.6.dp.toPx(), cap = StrokeCap.Round,
+                            pathEffect = if (gap > 1) PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()), 0f) else null)
+                    }
+                    for (i in 0 until meanValues.lastIndex) {
+                        val v1 = meanValues[i] ?: continue
+                        val v2 = meanValues[i + 1] ?: continue
+                        // Do not bridge periods whose trailing calendar windows don't overlap.
+                        if (ChronoUnit.DAYS.between(entries[i].date, entries[i + 1].date) <= 6) {
+                            drawLine(meanColor, pos(i, v1), pos(i + 1, v2), strokeWidth = 2.dp.toPx(),
+                                cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(), 4.dp.toPx()), 0f))
+                        }
+                    }
+                    meanValues.forEachIndexed { idx, value ->
+                        if (value != null) drawCircle(meanColor, 2.dp.toPx(), pos(idx, value))
+                    }
+                    scrubbedIndex?.let { idx ->
+                        val pt = points.getOrNull(idx)
+                        if (pt != null) drawLine(lineColor.copy(alpha = 0.4f), Offset(pt.x, padTop),
+                            Offset(pt.x, padTop + chartH), strokeWidth = 1.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f))
+                    }
+                    points.forEachIndexed { idx, pt ->
+                        val highlighted = idx == (scrubbedIndex ?: points.lastIndex)
+                        drawCircle(pointBackdrop, if (highlighted) 6.dp.toPx() else 3.5.dp.toPx(), pt)
+                        drawCircle(if (highlighted) activeNodeColor else lineColor, if (highlighted) 4.dp.toPx() else 2.3.dp.toPx(), pt)
+                    }
                 }
             }
         }
         Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth().padding(start = 40.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(start.toString().takeLast(5), fontSize = 11.sp, color = QingLvColors.InkMuted)
-            Text("共 ${entries.size} 天 · 滑动查看", fontSize = 11.sp, color = QingLvColors.InkMuted)
+            Text("共 ${entries.size} 天 · 拖动查看", fontSize = 11.sp, color = QingLvColors.InkMuted)
             Text(end.toString().takeLast(5), fontSize = 11.sp, color = QingLvColors.InkMuted)
         }
         Text("均线按前 7 个日历日的实际记录计算；跨缺失日用虚线连接。", fontSize = 10.sp, color = QingLvColors.InkMuted)
@@ -721,18 +789,72 @@ private fun WeeklyBarChart(
     modifier: Modifier = Modifier
 ) {
     if (summaries.isEmpty()) return
+    val haptics = LocalHapticFeedback.current
+    val hapticsEnabled by rememberUpdatedState(com.qinglv.health.ui.components.LocalHapticsEnabled.current)
+    var selectedIdx by remember(summaries.size) { mutableStateOf<Int?>(null) }
+
     val values = summaries.map { if (isExerciseMode) it.exerciseMinutes else it.caloriesIn }
     val maxVal = maxOf(values.maxOrNull() ?: 0, targetValue, 1).toFloat()
-
+    val unitLabel = if (isExerciseMode) "分钟" else "kcal"
     val barColor = if (isExerciseMode) QingLvColors.MintInk else QingLvColors.VioletPrimary
     val trackColor = QingLvColors.InputSurface
     val guideColor = QingLvColors.DividerLight
 
+    val animatedRatios = values.mapIndexed { idx, v ->
+        val ratio by animateFloatAsState(
+            targetValue = if (v > 0) (v / maxVal).coerceIn(0.08f, 1f) else 0f,
+            animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessLow),
+            label = "weeklyBar_$idx"
+        )
+        ratio
+    }
+
+    val activeIdx = selectedIdx?.takeIf { it in summaries.indices }
+    val activeDay = activeIdx?.let { summaries[it] }
+    val activeVal = activeIdx?.let { values[it] }
+
     Column(modifier = modifier) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (activeDay != null && activeVal != null) {
+                    "${activeDay.shortLabel} · $activeVal $unitLabel"
+                } else {
+                    "点击柱状图查看当日数值"
+                },
+                style = TextStyle(
+                    fontSize = 12.sp,
+                    fontWeight = if (activeDay != null) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (activeDay != null) barColor else QingLvColors.InkMuted,
+                    fontFeatureSettings = "tnum"
+                )
+            )
+            Text(
+                text = "目标线 $targetValue $unitLabel",
+                style = TextStyle(
+                    fontSize = 11.sp,
+                    color = QingLvColors.InkMuted,
+                    fontFeatureSettings = "tnum"
+                )
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
+                .pointerInput(summaries.size) {
+                    detectTapGestures { offset ->
+                        val slotW = size.width.toFloat() / summaries.size.coerceAtLeast(1)
+                        val tapped = (offset.x / slotW).toInt().coerceIn(0, summaries.lastIndex)
+                        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        selectedIdx = if (selectedIdx == tapped) null else tapped
+                    }
+                }
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val barCount = summaries.size
@@ -752,6 +874,7 @@ private fun WeeklyBarChart(
 
                 summaries.forEachIndexed { idx, _ ->
                     val left = idx * slotW + (slotW - barW) / 2f
+                    val isDimmed = activeIdx != null && activeIdx != idx
                     // Track pill
                     drawRoundRect(
                         color = trackColor,
@@ -760,11 +883,11 @@ private fun WeeklyBarChart(
                         cornerRadius = CornerRadius(barW / 2f, barW / 2f)
                     )
                     // Filled bar
-                    val v = values[idx]
-                    if (v > 0) {
-                        val h = (chartH * (v / maxVal).coerceIn(0.08f, 1f))
+                    val ratio = animatedRatios[idx]
+                    if (ratio > 0.005f) {
+                        val h = chartH * ratio
                         drawRoundRect(
-                            color = barColor,
+                            color = if (isDimmed) barColor.copy(alpha = 0.42f) else barColor,
                             topLeft = Offset(left, 4.dp.toPx() + chartH - h),
                             size = Size(barW, h),
                             cornerRadius = CornerRadius(barW / 2f, barW / 2f)
@@ -778,11 +901,13 @@ private fun WeeklyBarChart(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceAround
         ) {
-            summaries.forEach { day ->
+            summaries.forEachIndexed { idx, day ->
+                val isSelected = activeIdx == idx
                 Text(
                     text = day.shortLabel,
                     fontSize = 11.sp,
-                    color = QingLvColors.InkMuted
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                    color = if (isSelected) barColor else QingLvColors.InkMuted
                 )
             }
         }

@@ -33,12 +33,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -384,37 +381,56 @@ private fun PrivacyLockScreen(
             )
             Spacer(Modifier.height(24.dp))
             PrimaryLimeButton(text = "解锁轻律", onClick = onUnlock)
+            Spacer(Modifier.height(10.dp))
             if (secure) {
-                TextButton(onClick = onCredential) { Text("使用手机锁屏密码") }
+                SoftTextAction(
+                    text = "使用手机锁屏密码",
+                    contentColor = QingLvColors.VioletPrimary,
+                    fontSize = 13.sp,
+                    onClick = onCredential
+                )
             } else {
-                TextButton(onClick = { openDeviceSecuritySettings(activity) }) {
-                    Text("去系统设置恢复安全凭据")
-                }
-                TextButton(onClick = { confirmReset = true }) {
-                    Text("本机已移除锁屏密码：仅关闭应用锁")
-                }
+                SoftTextAction(
+                    text = "去系统设置恢复安全凭据",
+                    contentColor = QingLvColors.VioletPrimary,
+                    fontSize = 13.sp,
+                    onClick = { openDeviceSecuritySettings(activity) }
+                )
+                Spacer(Modifier.height(4.dp))
+                SoftTextAction(
+                    text = "本机已移除锁屏密码：仅关闭应用锁",
+                    contentColor = QingLvColors.InkMuted,
+                    fontSize = 12.sp,
+                    onClick = { confirmReset = true }
+                )
             }
             if (!error.isNullOrBlank()) {
                 Text(
-                    error, color = QingLvColors.InkMuted, fontSize = 13.sp,
-                    textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp)
+                    error, color = QingLvColors.PeachInk, fontSize = 13.sp,
+                    textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp)
                 )
             }
         }
     }
     if (confirmReset && !secure) {
-        AlertDialog(
+        QingLvDialog(
             onDismissRequest = { confirmReset = false },
-            title = { Text("移除本机应用锁？") },
-            text = { Text("Android 已没有安全锁屏凭据，无法继续验证。关闭后健康记录可直接打开，原有记录不会被删除。也可以先去系统设置恢复锁屏密码。") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmReset = false
-                    onResetProtection()
-                }) { Text("确认关闭应用锁") }
-            },
-            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("取消") } }
-        )
+            title = "移除本机应用锁？",
+            confirmText = "确认关闭应用锁",
+            confirmDestructive = true,
+            dismissText = "取消",
+            onConfirm = {
+                confirmReset = false
+                onResetProtection()
+            }
+        ) {
+            Text(
+                "Android 已没有安全锁屏凭据，无法继续验证。关闭后健康记录可直接打开，原有记录不会被删除。也可以先去系统设置恢复锁屏密码。",
+                fontSize = 13.sp,
+                lineHeight = 20.sp,
+                color = QingLvColors.InkSecondary
+            )
+        }
     }
 }
 

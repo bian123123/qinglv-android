@@ -34,9 +34,6 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,8 +52,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.widthIn
 import com.qinglv.health.data.GuidedExercise
 import com.qinglv.health.data.HealthPresets
 import com.qinglv.health.data.PresetWorkout
@@ -67,7 +66,10 @@ import com.qinglv.health.ui.GuidedPhase
 import com.qinglv.health.ui.HealthUiState
 import com.qinglv.health.ui.components.CleanCard
 import com.qinglv.health.ui.components.SoftChip
+import com.qinglv.health.ui.components.SoftIconButton
+import com.qinglv.health.ui.components.SoftTextAction
 import com.qinglv.health.ui.components.bounceClickable
+import com.qinglv.health.ui.components.mainTabBottomPadding
 import com.qinglv.health.ui.theme.QingLvColors
 import java.util.Locale
 
@@ -108,7 +110,7 @@ fun WorkoutScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 116.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = mainTabBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
@@ -434,17 +436,19 @@ fun WorkoutScreen(
                                 }
                             }
                             Spacer(modifier = Modifier.height(20.dp))
+                            val startEnabled = uiState.selectedGuidedCount > 0
+                            val startFg = if (startEnabled) QingLvColors.InkOnLime else Color.White.copy(alpha = 0.45f)
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(52.dp)
                                     .clip(RoundedCornerShape(28.dp))
                                     .background(
-                                        if (uiState.selectedGuidedCount > 0) QingLvColors.LimeAccent
-                                        else Color.White.copy(alpha = 0.2f)
+                                        if (startEnabled) QingLvColors.LimeAccent
+                                        else Color.White.copy(alpha = 0.14f)
                                     )
                                     .bounceClickable(
-                                        enabled = uiState.selectedGuidedCount > 0,
+                                        enabled = startEnabled,
                                         pressedScale = 0.96f,
                                         onClick = onStartGuidedSession
                                     ),
@@ -452,18 +456,20 @@ fun WorkoutScreen(
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        text = "开始今日跟练",
-                                        fontSize = 16.sp,
+                                        text = if (startEnabled) "开始今日跟练" else "请先勾选至少 1 个动作",
+                                        fontSize = 15.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = QingLvColors.InkOnLime
+                                        color = startFg
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Icon(
-                                        imageVector = Icons.Rounded.PlayArrow,
-                                        contentDescription = null,
-                                        tint = QingLvColors.InkOnLime,
-                                        modifier = Modifier.size(20.dp)
-                                    )
+                                    if (startEnabled) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Icon(
+                                            imageVector = Icons.Rounded.PlayArrow,
+                                            contentDescription = null,
+                                            tint = startFg,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -478,23 +484,46 @@ fun WorkoutScreen(
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("我的训练计划", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = QingLvColors.InkPrimary)
-                                TextButton(enabled = uiState.selectedGuidedCount > 0 && !uiState.timerHasSession,
-                                    onClick = { showPlanDialog = true }) { Text("保存当前", color = QingLvColors.VioletPrimary) }
+                                SoftTextAction(
+                                    text = "保存当前",
+                                    enabled = uiState.selectedGuidedCount > 0 && !uiState.timerHasSession,
+                                    containerColor = QingLvColors.VioletSoft,
+                                    contentColor = QingLvColors.VioletPrimary,
+                                    fontSize = 12.sp,
+                                    onClick = { showPlanDialog = true }
+                                )
                             }
                             Text("勾选动作并设定训练与休息时间，然后保存。下次可一键复用。", fontSize = 12.sp, color = QingLvColors.InkMuted)
                             if (uiState.workoutPlans.isEmpty()) Text("还没有已保存计划", fontSize = 13.sp, color = QingLvColors.InkSecondary)
                             uiState.workoutPlans.forEach { plan ->
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp)).background(QingLvColors.InputSurface).padding(10.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp)).background(QingLvColors.InputSurface).padding(horizontal = 12.dp, vertical = 10.dp)
+                                ) {
                                     Column(Modifier.weight(1f)) {
                                         Text(plan.name, color = QingLvColors.InkPrimary, fontWeight = FontWeight.SemiBold)
                                         Text("${plan.exercises.size} 个动作", color = QingLvColors.InkMuted, fontSize = 12.sp)
                                     }
-                                    TextButton(onClick = {
-                                        onLoadWorkoutPlan(plan)
-                                        planName = plan.name
-                                    }, enabled = !uiState.timerHasSession) { Text("使用", color = QingLvColors.VioletPrimary) }
-                                    TextButton(onClick = { deletingPlan = plan }) { Text("删除", color = QingLvColors.InkMuted) }
+                                    SoftTextAction(
+                                        text = "使用",
+                                        enabled = !uiState.timerHasSession,
+                                        containerColor = QingLvColors.VioletSoft,
+                                        contentColor = QingLvColors.VioletPrimary,
+                                        fontSize = 12.sp,
+                                        onClick = {
+                                            onLoadWorkoutPlan(plan)
+                                            planName = plan.name
+                                        }
+                                    )
+                                    SoftTextAction(
+                                        text = "删除",
+                                        contentColor = QingLvColors.InkMuted,
+                                        fontSize = 12.sp,
+                                        horizontalPadding = 8.dp,
+                                        onClick = { deletingPlan = plan }
+                                    )
                                 }
                             }
                         }
@@ -746,7 +775,17 @@ fun WorkoutScreen(
             )
         }
         if (history.size > historyLimit) item {
-            TextButton(onClick = { historyLimit += 20 }, modifier = Modifier.fillMaxWidth()) { Text("查看更多") }
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                SoftTextAction(
+                    text = "查看更多历史记录",
+                    containerColor = QingLvColors.InputSurface,
+                    contentColor = QingLvColors.VioletPrimary,
+                    fontSize = 13.sp,
+                    horizontalPadding = 18.dp,
+                    verticalPadding = 10.dp,
+                    onClick = { historyLimit += 20 }
+                )
+            }
         }
     }
     if (showPlanDialog) {
@@ -807,53 +846,61 @@ private fun GuidedExerciseCard(
         label = "guidedCheckBg"
     )
     val badgeTint by animateColorAsState(
-        targetValue = if (exercise.selected) Color.White else QingLvColors.InkMuted,
+        targetValue = if (exercise.selected) QingLvColors.OnVioletPrimary else QingLvColors.InkMuted,
         animationSpec = tween(200),
         label = "guidedCheckTint"
     )
 
     CleanCard(
         cornerRadius = 20.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .bounceClickable(pressedScale = 0.98f, onClick = onToggleSelect)
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
+            Row(
                 modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(badgeBg),
-                contentAlignment = Alignment.Center
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .bounceClickable(pressedScale = 0.97f, onClick = onToggleSelect)
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = null,
-                    tint = badgeTint,
-                    modifier = Modifier.size(18.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(badgeBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = badgeTint,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = exercise.title,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = QingLvColors.InkPrimary
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "${exercise.posture} · 休${exercise.restSeconds}秒",
+                        fontSize = 12.sp,
+                        color = QingLvColors.InkMuted
+                    )
+                }
             }
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = exercise.title,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = QingLvColors.InkPrimary
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "${exercise.posture} · 休${exercise.restSeconds}秒",
-                    fontSize = 12.sp,
-                    color = QingLvColors.InkMuted
-                )
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 DurationAdjuster(label = "训练", seconds = exercise.workSeconds, onStep = onStepWork, step = 10)
                 DurationAdjuster(label = "休息", seconds = exercise.restSeconds, onStep = onStepRest, step = 5)
             }
@@ -863,17 +910,37 @@ private fun GuidedExerciseCard(
 
 @Composable
 private fun DurationAdjuster(label: String, seconds: Int, step: Int, onStep: (Int) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, fontSize = 11.sp, color = QingLvColors.InkMuted)
-        Box(Modifier.size(28.dp).clip(CircleShape).background(QingLvColors.InputSurface)
-            .bounceClickable { onStep(-step) }, contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Remove, contentDescription = "${label}减${step}秒", tint = QingLvColors.InkSecondary, modifier = Modifier.size(15.dp))
-        }
-        Text("${seconds}s", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = QingLvColors.VioletPrimary)
-        Box(Modifier.size(28.dp).clip(CircleShape).background(QingLvColors.InputSurface)
-            .bounceClickable { onStep(step) }, contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Add, contentDescription = "${label}加${step}秒", tint = QingLvColors.InkSecondary, modifier = Modifier.size(15.dp))
-        }
+        SoftIconButton(
+            icon = Icons.Rounded.Remove,
+            contentDescription = "${label}减${step}秒",
+            tint = QingLvColors.InkSecondary,
+            containerColor = QingLvColors.InputSurface,
+            touchSize = 34.dp,
+            iconSize = 16.dp,
+            onClick = { onStep(-step) }
+        )
+        Text(
+            text = "${seconds}s",
+            style = TextStyle(
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = QingLvColors.VioletPrimary,
+                fontFeatureSettings = "tnum",
+                textAlign = TextAlign.Center
+            ),
+            modifier = Modifier.widthIn(min = 34.dp)
+        )
+        SoftIconButton(
+            icon = Icons.Rounded.Add,
+            contentDescription = "${label}加${step}秒",
+            tint = QingLvColors.InkSecondary,
+            containerColor = QingLvColors.InputSurface,
+            touchSize = 34.dp,
+            iconSize = 16.dp,
+            onClick = { onStep(step) }
+        )
     }
 }
 
@@ -890,7 +957,7 @@ private fun PresetWorkoutCard(
         label = "presetIconBg"
     )
     val iconTint by animateColorAsState(
-        targetValue = if (isSelected) Color.White else QingLvColors.MintInk,
+        targetValue = if (isSelected) QingLvColors.OnVioletPrimary else QingLvColors.MintInk,
         animationSpec = tween(220),
         label = "presetIconTint"
     )
@@ -936,20 +1003,16 @@ private fun PresetWorkoutCard(
                     color = QingLvColors.InkMuted
                 )
             }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(QingLvColors.VioletSoft)
-                    .bounceClickable(pressedScale = 0.92f, onClick = onQuickLog)
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
-            ) {
-                Text(
-                    text = "+ 记录",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = QingLvColors.VioletPrimary
-                )
-            }
+            Spacer(modifier = Modifier.width(8.dp))
+            SoftTextAction(
+                text = "+ 记录",
+                containerColor = QingLvColors.VioletSoft,
+                contentColor = QingLvColors.VioletPrimary,
+                fontSize = 12.sp,
+                horizontalPadding = 12.dp,
+                verticalPadding = 7.dp,
+                onClick = onQuickLog
+            )
         }
     }
 }

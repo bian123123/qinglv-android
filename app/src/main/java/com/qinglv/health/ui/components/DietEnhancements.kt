@@ -28,14 +28,8 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -86,7 +80,7 @@ internal suspend fun <T> dietIO(block: () -> T): Result<T> = try {
     Result.failure(failure)
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EnhancedFoodLibrarySheet(
     initialMealType: MealType,
@@ -158,35 +152,52 @@ fun EnhancedFoodLibrarySheet(
         quantity = if (measured) base!!.amount.toInt().toString() else "1"
     }
 
-    ModalBottomSheet(
+    QingLvBottomSheet(
         onDismissRequest = { if (!writing) onDismiss() },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = QingLvColors.SheetSurface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        scrollable = false
     ) {
         LazyColumn(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 690.dp).imePadding(),
+            modifier = Modifier.fillMaxWidth().heightIn(max = 690.dp),
             state = listState,
-            contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 4.dp, bottom = 26.dp),
+            contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 4.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
-                Row(
-                    Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("食物热量库", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = QingLvColors.InkPrimary)
-                    TextButton(
-                        onClick = { editing = null; editCustom = true },
-                        enabled = !writing && !loading
-                    ) { Text("+ 自定义食物", color = QingLvColors.VioletPrimary) }
-                }
-                Text(
-                    "食物热量仅供记录参考；包装食品优先按营养标签填写。",
-                    fontSize = 12.sp, color = QingLvColors.InkMuted
-                )
-                TextButton(onClick = { onSwitchToCustom(mealType) }) {
-                    Text("仅录入一餐，不保存到食物库 ›", color = QingLvColors.VioletPrimary)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("食物热量库", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = QingLvColors.InkPrimary)
+                        SoftTextAction(
+                            text = "+ 自定义食物",
+                            enabled = !writing && !loading,
+                            containerColor = QingLvColors.VioletSoft,
+                            contentColor = QingLvColors.VioletPrimary,
+                            fontSize = 12.sp,
+                            onClick = { editing = null; editCustom = true }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "包装食品优先按营养标签填写",
+                            fontSize = 12.sp,
+                            color = QingLvColors.InkMuted,
+                            modifier = Modifier.weight(1f)
+                        )
+                        SoftTextAction(
+                            text = "单次录入 ›",
+                            contentColor = QingLvColors.VioletPrimary,
+                            fontSize = 12.sp,
+                            horizontalPadding = 6.dp,
+                            verticalPadding = 3.dp,
+                            onClick = { onSwitchToCustom(mealType) }
+                        )
+                    }
                 }
             }
 
@@ -199,7 +210,14 @@ fun EnhancedFoodLibrarySheet(
             }
 
             item {
-                SoftInputField(query, { query = it; picked = null }, label = "", placeholder = "搜索食物、自定义食物…")
+                SoftInputField(
+                    value = query,
+                    onValueChange = { query = it; picked = null },
+                    label = "",
+                    placeholder = "搜索 100+ 食物或自定义食物…",
+                    leadingIcon = Icons.Rounded.Search,
+                    showClearButton = true
+                )
             }
 
             item {
@@ -302,7 +320,7 @@ fun EnhancedFoodLibrarySheet(
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
                         .background(if (picked?.key == row.key) QingLvColors.VioletSoft else QingLvColors.InputSurface)
                         .bounceClickable(enabled = !writing, onClick = { choose(row) })
-                        .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                        .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -314,24 +332,31 @@ fun EnhancedFoodLibrarySheet(
                     }
                     val custom = row.custom
                     if (custom != null) {
-                        IconButton(onClick = { editing = custom; editCustom = true }, enabled = !writing) {
-                            Icon(Icons.Rounded.Edit, "编辑自定义食物", tint = QingLvColors.InkSecondary, modifier = Modifier.size(19.dp))
-                        }
-                        IconButton(onClick = { deleteFood = custom }, enabled = !writing) {
-                            Icon(Icons.Rounded.DeleteOutline, "删除自定义食物", tint = QingLvColors.InkMuted, modifier = Modifier.size(19.dp))
-                        }
+                        SoftIconButton(
+                            icon = Icons.Rounded.Edit,
+                            contentDescription = "编辑自定义食物",
+                            tint = QingLvColors.InkSecondary,
+                            enabled = !writing,
+                            onClick = { editing = custom; editCustom = true }
+                        )
+                        SoftIconButton(
+                            icon = Icons.Rounded.DeleteOutline,
+                            contentDescription = "删除自定义食物",
+                            tint = QingLvColors.InkMuted,
+                            enabled = !writing,
+                            onClick = { deleteFood = custom }
+                        )
                     } else {
-                        IconButton(onClick = {
-                            val item = row.food
-                            onToggleFavorite(FavoriteFood(item.name, item.servingDesc, item.defaultMealType,
-                                item.calories, item.proteinG, item.carbsG, item.fatG))
-                        }) {
-                            Icon(
-                                if (row.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                "收藏常吃", tint = if (row.favorite) QingLvColors.PeachInk else QingLvColors.InkMuted,
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
+                        SoftIconButton(
+                            icon = if (row.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = "收藏常吃",
+                            tint = if (row.favorite) QingLvColors.PeachInk else QingLvColors.InkMuted,
+                            onClick = {
+                                val item = row.food
+                                onToggleFavorite(FavoriteFood(item.name, item.servingDesc, item.defaultMealType,
+                                    item.calories, item.proteinG, item.carbsG, item.fatG))
+                            }
+                        )
                     }
                 }
             }
@@ -495,12 +520,22 @@ fun MealComboCard(
                     Spacer(Modifier.height(3.dp))
                     Text("${combo.mealType.label} · ${combo.items.size} 项 · ${combo.calories} kcal", fontSize = 12.sp, color = QingLvColors.InkMuted)
                 }
-                IconButton(onClick = onRename, enabled = enabled) {
-                    Icon(Icons.Rounded.Edit, "重命名组合", modifier = Modifier.size(18.dp), tint = QingLvColors.InkSecondary)
-                }
-                IconButton(onClick = onDelete, enabled = enabled) {
-                    Icon(Icons.Rounded.DeleteOutline, "删除组合", modifier = Modifier.size(18.dp), tint = QingLvColors.InkMuted)
-                }
+                SoftIconButton(
+                    icon = Icons.Rounded.Edit,
+                    contentDescription = "重命名组合",
+                    tint = QingLvColors.InkSecondary,
+                    enabled = enabled,
+                    iconSize = 18.dp,
+                    onClick = onRename
+                )
+                SoftIconButton(
+                    icon = Icons.Rounded.DeleteOutline,
+                    contentDescription = "删除组合",
+                    tint = QingLvColors.InkMuted,
+                    enabled = enabled,
+                    iconSize = 18.dp,
+                    onClick = onDelete
+                )
             }
             Text(
                 combo.items.take(3).joinToString(" · ") { it.name } + if (combo.items.size > 3) " 等" else "",

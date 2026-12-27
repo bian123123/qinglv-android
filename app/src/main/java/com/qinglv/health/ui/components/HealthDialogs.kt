@@ -11,73 +11,50 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.MonitorWeight
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Restaurant
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelfImprovement
-import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material.icons.rounded.Upload
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.qinglv.health.BuildConfig
 import com.qinglv.health.data.AppUpdateInfo
 import com.qinglv.health.data.DailyStatus
-import com.qinglv.health.data.FavoriteFood
-import com.qinglv.health.data.FoodCategory
-import com.qinglv.health.data.FoodDatabase
-import com.qinglv.health.data.FoodLibraryItem
 import com.qinglv.health.data.HealthPresets
 import com.qinglv.health.data.MealEntry
 import com.qinglv.health.data.MealType
 import com.qinglv.health.data.ReminderItem
-import com.qinglv.health.data.ThemeMode
 import com.qinglv.health.data.UpdateState
 import com.qinglv.health.data.UserGoals
 import com.qinglv.health.data.WeightConverter
@@ -87,7 +64,6 @@ import com.qinglv.health.data.WorkoutCategory
 import com.qinglv.health.data.WorkoutEntry
 import com.qinglv.health.ui.theme.QingLvColors
 import java.util.Locale
-import kotlin.math.roundToInt
 
 sealed interface ActiveSheet {
     data object None : ActiveSheet
@@ -102,7 +78,6 @@ sealed interface ActiveSheet {
     data object GoalsSettings : ActiveSheet
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QuickAddHubSheet(
     onDismiss: () -> Unit,
@@ -112,120 +87,108 @@ fun QuickAddHubSheet(
     onSelectDailyStatus: () -> Unit,
     onAddWaterCup: () -> Unit
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = QingLvColors.SheetSurface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    ) {
-        Column(
+    QingLvBottomSheet(onDismissRequest = onDismiss) {
+        Text(
+            text = "快速记录",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = QingLvColors.InkPrimary
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "按自己的节奏，记录今天的点滴变化",
+            fontSize = 13.sp,
+            color = QingLvColors.InkMuted
+        )
+        Spacer(modifier = Modifier.height(18.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            QuickActionTile(
+                modifier = Modifier.weight(1f),
+                title = "记录体重",
+                subtitle = "微调步进 · 快速打卡",
+                icon = Icons.Rounded.MonitorWeight,
+                bgColor = QingLvColors.VioletSoft,
+                iconTint = QingLvColors.VioletPrimary,
+                onClick = onSelectWeight
+            )
+            QuickActionTile(
+                modifier = Modifier.weight(1f),
+                title = "记录运动",
+                subtitle = "时长与热量消耗",
+                icon = Icons.AutoMirrored.Rounded.DirectionsRun,
+                bgColor = QingLvColors.MintSoft,
+                iconTint = QingLvColors.MintInk,
+                onClick = onSelectWorkout
+            )
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            QuickActionTile(
+                modifier = Modifier.weight(1f),
+                title = "搜索记饮食",
+                subtitle = "100+ 食物热量库",
+                icon = Icons.Rounded.Restaurant,
+                bgColor = QingLvColors.PeachSoft,
+                iconTint = QingLvColors.PeachInk,
+                onClick = onSelectFoodSearch
+            )
+            QuickActionTile(
+                modifier = Modifier.weight(1f),
+                title = "喝水 +1 杯",
+                subtitle = "约 250 ml",
+                icon = Icons.Rounded.LocalDrink,
+                bgColor = QingLvColors.SkySoft,
+                iconTint = QingLvColors.SkyInk,
+                onClick = {
+                    onAddWaterCup()
+                    onDismiss()
+                }
+            )
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 8.dp)
-                .padding(bottom = 28.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(QingLvColors.InputSurface)
+                .bounceClickable(pressedScale = 0.97f, onClick = onSelectDailyStatus)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "快速记录",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = QingLvColors.InkPrimary
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "按自己的节奏，记录今天的点滴变化",
-                fontSize = 13.sp,
-                color = QingLvColors.InkMuted
-            )
-            Spacer(modifier = Modifier.height(18.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                QuickActionTile(
-                    modifier = Modifier.weight(1f),
-                    title = "记录体重",
-                    subtitle = "微调步进 · 快速打卡",
-                    icon = Icons.Rounded.MonitorWeight,
-                    bgColor = QingLvColors.VioletSoft,
-                    iconTint = QingLvColors.VioletPrimary,
-                    onClick = onSelectWeight
-                )
-                QuickActionTile(
-                    modifier = Modifier.weight(1f),
-                    title = "记录运动",
-                    subtitle = "时长与热量消耗",
-                    icon = Icons.AutoMirrored.Rounded.DirectionsRun,
-                    bgColor = QingLvColors.MintSoft,
-                    iconTint = QingLvColors.MintInk,
-                    onClick = onSelectWorkout
-                )
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                QuickActionTile(
-                    modifier = Modifier.weight(1f),
-                    title = "搜索记饮食",
-                    subtitle = "100+ 食物热量库",
-                    icon = Icons.Rounded.Restaurant,
-                    bgColor = QingLvColors.PeachSoft,
-                    iconTint = QingLvColors.PeachInk,
-                    onClick = onSelectFoodSearch
-                )
-                QuickActionTile(
-                    modifier = Modifier.weight(1f),
-                    title = "喝水 +1 杯",
-                    subtitle = "约 250 ml",
-                    icon = Icons.Rounded.LocalDrink,
-                    bgColor = QingLvColors.SkySoft,
-                    iconTint = QingLvColors.SkyInk,
-                    onClick = {
-                        onAddWaterCup()
-                        onDismiss()
-                    }
-                )
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(QingLvColors.InputSurface)
-                    .bounceClickable(pressedScale = 0.97f, onClick = onSelectDailyStatus)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(QingLvColors.VioletSoft),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(QingLvColors.VioletSoft),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SelfImprovement,
-                        contentDescription = null,
-                        tint = QingLvColors.VioletPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "记录睡眠、体脂、腰围与状态标签",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = QingLvColors.InkPrimary
-                    )
-                    Text(
-                        text = "睡得好 / 聚餐 / 生理期等 · 轻松解释体重波动",
-                        fontSize = 12.sp,
-                        color = QingLvColors.InkMuted
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.SelfImprovement,
+                    contentDescription = null,
+                    tint = QingLvColors.VioletPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "记录睡眠、体脂、腰围与状态标签",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = QingLvColors.InkPrimary
+                )
+                Text(
+                    text = "睡得好 / 聚餐 / 生理期等 · 轻松解释体重波动",
+                    fontSize = 12.sp,
+                    color = QingLvColors.InkMuted
+                )
             }
         }
     }
@@ -278,7 +241,6 @@ private fun QuickActionTile(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddWeightSheet(
     editing: WeightEntry?,
@@ -288,6 +250,7 @@ fun AddWeightSheet(
     onDismiss: () -> Unit,
     onSave: (Float, String) -> Unit
 ) {
+    val focusManager = LocalFocusManager.current
     val seedKg = editing?.weightKg ?: initialWeightKg ?: 60.0f
     var activeUnit by remember(weightUnit) { mutableStateOf(weightUnit) }
     var weightText by remember(editing, weightUnit) {
@@ -305,222 +268,207 @@ fun AddWeightSheet(
         weightText = String.format(Locale.US, "%.1f", updated)
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = QingLvColors.SheetSurface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 8.dp)
-                .padding(bottom = 28.dp)
+    QingLvBottomSheet(onDismissRequest = onDismiss) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (editing != null) "编辑体重记录" else "记录体重",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = QingLvColors.InkPrimary
-                )
-
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(QingLvColors.VioletSoft)
-                        .bounceClickable(pressedScale = 0.92f) {
-                            val currentVal = weightText.toFloatOrNull()
-                            val nextUnit = if (activeUnit == WeightUnit.KG) WeightUnit.JIN else WeightUnit.KG
-                            if (currentVal != null) {
-                                val asKg = WeightConverter.displayToKg(currentVal, activeUnit)
-                                weightText = WeightConverter.formatValue(asKg, nextUnit)
-                            }
-                            activeUnit = nextUnit
-                            onToggleUnit()
-                        }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = "当前：${activeUnit.symbol} · 点切换",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = QingLvColors.VioletPrimary
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf(-0.5f, -0.1f, 0.1f, 0.5f).forEach { delta ->
-                    val label = if (delta > 0) "+$delta" else "$delta"
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(QingLvColors.InputSurface)
-                            .bounceClickable(pressedScale = 0.92f) { stepBy(delta) }
-                            .padding(vertical = 11.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = label,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (delta > 0) QingLvColors.VioletPrimary else QingLvColors.InkSecondary
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            SoftInputField(
-                value = weightText,
-                onValueChange = { weightText = it },
-                label = "体重 (${activeUnit.symbol})",
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
+            Text(
+                text = if (editing != null) "编辑体重记录" else "记录体重",
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = QingLvColors.InkPrimary
             )
-            Spacer(modifier = Modifier.height(12.dp))
-            SoftInputField(
-                value = noteText,
-                onValueChange = { noteText = it },
-                label = "备注（可选）",
-                placeholder = "例如：晨起空腹称重"
-            )
-            Spacer(modifier = Modifier.height(20.dp))
 
-            val parsedDisplay = weightText.toFloatOrNull()
-            val parsedKg = parsedDisplay?.let { WeightConverter.displayToKg(it, activeUnit) }
-            val isValid = parsedKg != null && parsedKg in 20f..300f
-
-            PrimaryLimeButton(
-                text = if (editing != null) "保存修改" else "保存体重记录",
-                enabled = isValid,
+            SoftTextAction(
+                text = "当前：${activeUnit.symbol} · 切换",
+                containerColor = QingLvColors.VioletSoft,
+                contentColor = QingLvColors.VioletPrimary,
+                fontSize = 12.sp,
                 onClick = {
-                    if (parsedKg != null) {
-                        onSave(parsedKg, noteText)
-                        onDismiss()
+                    val currentVal = weightText.toFloatOrNull()
+                    val nextUnit = if (activeUnit == WeightUnit.KG) WeightUnit.JIN else WeightUnit.KG
+                    if (currentVal != null) {
+                        val asKg = WeightConverter.displayToKg(currentVal, activeUnit)
+                        weightText = WeightConverter.formatValue(asKg, nextUnit)
                     }
+                    activeUnit = nextUnit
+                    onToggleUnit()
                 }
             )
         }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            listOf(-0.5f, -0.1f, 0.1f, 0.5f).forEach { delta ->
+                val label = if (delta > 0) "+$delta" else "$delta"
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(QingLvColors.InputSurface)
+                        .bounceClickable(pressedScale = 0.92f) { stepBy(delta) }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        style = TextStyle(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (delta > 0) QingLvColors.VioletPrimary else QingLvColors.InkSecondary,
+                            fontFeatureSettings = "tnum"
+                        )
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        SoftInputField(
+            value = weightText,
+            onValueChange = { weightText = it },
+            label = "体重 (${activeUnit.symbol})",
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Decimal,
+                imeAction = ImeAction.Next
+            ),
+            keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) })
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        SoftInputField(
+            value = noteText,
+            onValueChange = { noteText = it },
+            label = "备注（可选）",
+            placeholder = "例如：晨起空腹称重",
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() })
+        )
+        Spacer(modifier = Modifier.height(20.dp))
+
+        val parsedDisplay = weightText.toFloatOrNull()
+        val parsedKg = parsedDisplay?.let { WeightConverter.displayToKg(it, activeUnit) }
+        val isValid = parsedKg != null && parsedKg in 20f..300f
+
+        PrimaryLimeButton(
+            text = if (editing != null) "保存修改" else "保存体重记录",
+            enabled = isValid,
+            onClick = {
+                if (parsedKg != null) {
+                    onSave(parsedKg, noteText)
+                    onDismiss()
+                }
+            }
+        )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AddWorkoutSheet(
     editing: WorkoutEntry?,
     onDismiss: () -> Unit,
     onSave: (String, WorkoutCategory, Int, Int, String) -> Unit
 ) {
+    val focusManager = LocalFocusManager.current
     var title by remember(editing) { mutableStateOf(editing?.title ?: "户外轻松慢跑") }
     var category by remember(editing) { mutableStateOf(editing?.category ?: WorkoutCategory.CARDIO) }
     var minutesText by remember(editing) { mutableStateOf((editing?.durationMinutes ?: 30).toString()) }
     var caloriesText by remember(editing) { mutableStateOf((editing?.caloriesBurned ?: 270).toString()) }
     var note by remember(editing) { mutableStateOf(editing?.note ?: "") }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = QingLvColors.SheetSurface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 8.dp)
-                .padding(bottom = 28.dp)
+    QingLvBottomSheet(onDismissRequest = onDismiss) {
+        Text(
+            text = if (editing != null) "编辑运动记录" else "记录运动",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = QingLvColors.InkPrimary
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                text = if (editing != null) "编辑运动记录" else "记录运动",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = QingLvColors.InkPrimary
-            )
-            Spacer(modifier = Modifier.height(14.dp))
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                WorkoutCategory.entries.forEach { item ->
-                    SoftChip(
-                        label = item.label,
-                        selected = item == category,
-                        onClick = {
-                            category = item
-                            val mins = minutesText.toIntOrNull() ?: 20
-                            caloriesText = (mins * item.kcalPerMin).toString()
-                        }
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(14.dp))
-
-            SoftInputField(
-                value = title,
-                onValueChange = { title = it },
-                label = "运动名称",
-                placeholder = "如：户外轻松慢跑"
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SoftInputField(
-                    value = minutesText,
-                    onValueChange = { input ->
-                        minutesText = input
-                        input.toIntOrNull()?.let { mins ->
-                            caloriesText = (mins * category.kcalPerMin).toString()
-                        }
-                    },
-                    label = "时长 (分钟)",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f)
-                )
-                SoftInputField(
-                    value = caloriesText,
-                    onValueChange = { caloriesText = it },
-                    label = "消耗 (kcal)",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f)
+            WorkoutCategory.entries.forEach { item ->
+                SoftChip(
+                    label = item.label,
+                    selected = item == category,
+                    onClick = {
+                        category = item
+                        val mins = minutesText.toIntOrNull() ?: 20
+                        caloriesText = (mins * item.kcalPerMin).toString()
+                    }
                 )
             }
-            Spacer(modifier = Modifier.height(12.dp))
+        }
+        Spacer(modifier = Modifier.height(14.dp))
 
+        SoftInputField(
+            value = title,
+            onValueChange = { title = it },
+            label = "运动名称",
+            placeholder = "如：户外轻松慢跑",
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) })
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             SoftInputField(
-                value = note,
-                onValueChange = { note = it },
-                label = "训练感受（可选）",
-                placeholder = "如：微微出汗，状态不错"
+                value = minutesText,
+                onValueChange = { input ->
+                    minutesText = input
+                    input.toIntOrNull()?.let { mins ->
+                        caloriesText = (mins * category.kcalPerMin).toString()
+                    }
+                },
+                label = "时长 (分钟)",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Right) }),
+                modifier = Modifier.weight(1f)
             )
-            Spacer(modifier = Modifier.height(20.dp))
-
-            val mins = minutesText.toIntOrNull() ?: 0
-            val kcal = caloriesText.toIntOrNull() ?: 0
-            PrimaryLimeButton(
-                text = if (editing != null) "保存修改" else "保存运动记录",
-                enabled = title.isNotBlank() && mins > 0,
-                onClick = {
-                    onSave(title, category, mins, kcal, note)
-                    onDismiss()
-                }
+            SoftInputField(
+                value = caloriesText,
+                onValueChange = { caloriesText = it },
+                label = "消耗 (kcal)",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                modifier = Modifier.weight(1f)
             )
         }
+        Spacer(modifier = Modifier.height(12.dp))
+
+        SoftInputField(
+            value = note,
+            onValueChange = { note = it },
+            label = "训练感受（可选）",
+            placeholder = "如：微微出汗，状态不错",
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() })
+        )
+        Spacer(modifier = Modifier.height(20.dp))
+
+        val mins = minutesText.toIntOrNull() ?: 0
+        val kcal = caloriesText.toIntOrNull() ?: 0
+        PrimaryLimeButton(
+            text = if (editing != null) "保存修改" else "保存运动记录",
+            enabled = title.isNotBlank() && mins > 0,
+            onClick = {
+                onSave(title, category, mins, kcal, note)
+                onDismiss()
+            }
+        )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AddMealSheet(
     editing: MealEntry?,
@@ -528,6 +476,7 @@ fun AddMealSheet(
     onDismiss: () -> Unit,
     onSave: (MealType, String, Int, Int, Int, Int) -> Unit
 ) {
+    val focusManager = LocalFocusManager.current
     var mealType by remember(editing, initialMealType) { mutableStateOf(editing?.mealType ?: initialMealType) }
     var name by remember(editing) { mutableStateOf(editing?.name ?: "") }
     var caloriesText by remember(editing) { mutableStateOf((editing?.calories ?: 450).toString()) }
@@ -538,308 +487,291 @@ fun AddMealSheet(
     var carbsText by remember(editing) { mutableStateOf(if (editing != null && editing.carbsG > 0) editing.carbsG.toString() else "") }
     var fatText by remember(editing) { mutableStateOf(if (editing != null && editing.fatG > 0) editing.fatG.toString() else "") }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = QingLvColors.SheetSurface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 8.dp)
-                .padding(bottom = 28.dp)
-        ) {
-            Text(
-                text = if (editing != null) "编辑饮食记录" else "自定义饮食",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = QingLvColors.InkPrimary
-            )
-            Spacer(modifier = Modifier.height(14.dp))
+    QingLvBottomSheet(onDismissRequest = onDismiss) {
+        Text(
+            text = if (editing != null) "编辑饮食记录" else "自定义饮食",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = QingLvColors.InkPrimary
+        )
+        Spacer(modifier = Modifier.height(14.dp))
 
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MealType.entries.forEach { item ->
-                    SoftChip(
-                        label = item.label,
-                        selected = item == mealType,
-                        onClick = { mealType = item }
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(14.dp))
-
-            SoftInputField(
-                value = name,
-                onValueChange = { name = it },
-                label = "食物名称",
-                placeholder = "如：鸡胸肉沙拉、番茄炒蛋饭"
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf("轻食 300" to 300, "常规 550" to 550, "丰盛 800" to 800).forEach { (label, kcal) ->
-                    val active = caloriesText == kcal.toString()
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (active) QingLvColors.VioletSoft else QingLvColors.InputSurface)
-                            .bounceClickable(pressedScale = 0.93f) { caloriesText = kcal.toString() }
-                            .padding(vertical = 9.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = label,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (active) QingLvColors.VioletPrimary else QingLvColors.InkSecondary
-                        )
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-
-            SoftInputField(
-                value = caloriesText,
-                onValueChange = { caloriesText = it },
-                label = "热量 (kcal)",
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .bounceClickable(pressedScale = 0.98f) { showMacros = !showMacros }
-                    .padding(vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "更多营养素（蛋白 / 碳水 / 脂肪，选填）",
-                    fontSize = 13.sp,
-                    color = QingLvColors.InkSecondary
-                )
-                Icon(
-                    imageVector = if (showMacros) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = null,
-                    tint = QingLvColors.InkMuted,
-                    modifier = Modifier.size(20.dp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MealType.entries.forEach { item ->
+                SoftChip(
+                    label = item.label,
+                    selected = item == mealType,
+                    onClick = { mealType = item }
                 )
             }
-
-            AnimatedVisibility(visible = showMacros) {
-                Row(
-                    modifier = Modifier.padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    SoftInputField(
-                        value = proteinText,
-                        onValueChange = { proteinText = it },
-                        label = "蛋白(g)",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
-                    SoftInputField(
-                        value = carbsText,
-                        onValueChange = { carbsText = it },
-                        label = "碳水(g)",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
-                    SoftInputField(
-                        value = fatText,
-                        onValueChange = { fatText = it },
-                        label = "脂肪(g)",
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            val calories = caloriesText.toIntOrNull() ?: 0
-            PrimaryLimeButton(
-                text = if (editing != null) "保存修改" else "保存饮食记录",
-                enabled = name.isNotBlank() && calories > 0,
-                onClick = {
-                    onSave(
-                        mealType,
-                        name,
-                        calories,
-                        proteinText.toIntOrNull() ?: 0,
-                        carbsText.toIntOrNull() ?: 0,
-                        fatText.toIntOrNull() ?: 0
-                    )
-                    onDismiss()
-                }
-            )
         }
-    }
-}
+        Spacer(modifier = Modifier.height(14.dp))
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-fun FoodLibrarySheet(
-    initialMealType: MealType,
-    favoriteFoods: List<FavoriteFood>,
-    onToggleFavorite: (FavoriteFood) -> Unit,
-    onAddMeal: (MealType, String, Int, Int, Int, Int) -> Unit,
-    onSwitchToCustom: (MealType) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var mealType by remember(initialMealType) { mutableStateOf(initialMealType) }
-    var query by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf<FoodCategory?>(null) }
-    var showFavoritesOnly by remember { mutableStateOf(false) }
-    var pickedFood by remember { mutableStateOf<FoodLibraryItem?>(null) }
-    var servingMultiplier by remember { mutableFloatStateOf(1f) }
+        SoftInputField(
+            value = name,
+            onValueChange = { name = it },
+            label = "食物名称",
+            placeholder = "如：鸡胸肉沙拉、番茄炒蛋饭",
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) })
+        )
+        Spacer(modifier = Modifier.height(12.dp))
 
-    val favoriteNames = remember(favoriteFoods) { favoriteFoods.map { it.name }.toSet() }
-    val results = remember(query, selectedCategory, showFavoritesOnly, favoriteFoods) {
-        if (showFavoritesOnly) {
-            favoriteFoods
-                .filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) }
-                .map {
-                    FoodLibraryItem(
-                        name = it.name,
-                        category = FoodCategory.DISH,
-                        defaultMealType = it.mealType,
-                        servingDesc = it.servingDesc.ifBlank { "1份" },
-                        calories = it.calories,
-                        proteinG = it.proteinG,
-                        carbsG = it.carbsG,
-                        fatG = it.fatG,
-                        keywords = ""
-                    )
-                }
-        } else {
-            FoodDatabase.search(query, selectedCategory)
-        }
-    }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = QingLvColors.SheetSurface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 22.dp, vertical = 6.dp)
-                .padding(bottom = 24.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "食物热量库",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = QingLvColors.InkPrimary
-                )
+            listOf("轻食 300" to 300, "常规 550" to 550, "丰盛 800" to 800).forEach { (label, kcal) ->
+                val active = caloriesText == kcal.toString()
                 Box(
                     modifier = Modifier
+                        .weight(1f)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(QingLvColors.VioletSoft)
-                        .bounceClickable(pressedScale = 0.92f) { onSwitchToCustom(mealType) }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                        .background(if (active) QingLvColors.VioletSoft else QingLvColors.InputSurface)
+                        .bounceClickable(pressedScale = 0.93f) { caloriesText = kcal.toString() }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "自定义录入 ›",
+                        text = label,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = QingLvColors.VioletPrimary
+                        color = if (active) QingLvColors.VioletPrimary else QingLvColors.InkSecondary
                     )
                 }
             }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
 
-            Spacer(modifier = Modifier.height(12.dp))
+        SoftInputField(
+            value = caloriesText,
+            onValueChange = { caloriesText = it },
+            label = "热量 (kcal)",
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() })
+        )
+        Spacer(modifier = Modifier.height(12.dp))
 
-            // Meal type switcher
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MealType.entries.forEach { t ->
-                    SoftChip(
-                        label = t.label,
-                        selected = t == mealType,
-                        onClick = { mealType = t }
-                    )
-                }
-            }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .bounceClickable(pressedScale = 0.98f) { showMacros = !showMacros }
+                .padding(vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "更多营养素（蛋白 / 碳水 / 脂肪，选填）",
+                fontSize = 13.sp,
+                color = QingLvColors.InkSecondary
+            )
+            Icon(
+                imageVector = if (showMacros) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = null,
+                tint = QingLvColors.InkMuted,
+                modifier = Modifier.size(20.dp)
+            )
+        }
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Search input
+        AnimatedVisibility(visible = showMacros) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(QingLvColors.InputSurface)
-                    .padding(horizontal = 12.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier.padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = null,
-                    tint = QingLvColors.InkMuted,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
                 SoftInputField(
-                    value = query,
-                    onValueChange = { query = it; pickedFood = null },
-                    label = "",
-                    placeholder = "搜索 100+ 食物（如：米饭、鸡胸、拿铁、苹果）",
+                    value = proteinText,
+                    onValueChange = { proteinText = it },
+                    label = "蛋白(g)",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Right) }),
+                    modifier = Modifier.weight(1f)
+                )
+                SoftInputField(
+                    value = carbsText,
+                    onValueChange = { carbsText = it },
+                    label = "碳水(g)",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Right) }),
+                    modifier = Modifier.weight(1f)
+                )
+                SoftInputField(
+                    value = fatText,
+                    onValueChange = { fatText = it },
+                    label = "脂肪(g)",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                     modifier = Modifier.weight(1f)
                 )
             }
+        }
 
-            Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(20.dp))
 
-            // Category chips + Favorites filter
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                SoftChip(
-                    label = "全部",
-                    selected = !showFavoritesOnly && selectedCategory == null,
-                    onClick = { showFavoritesOnly = false; selectedCategory = null }
+        val calories = caloriesText.toIntOrNull() ?: 0
+        PrimaryLimeButton(
+            text = if (editing != null) "保存修改" else "保存饮食记录",
+            enabled = name.isNotBlank() && calories > 0,
+            onClick = {
+                onSave(
+                    mealType,
+                    name,
+                    calories,
+                    proteinText.toIntOrNull() ?: 0,
+                    carbsText.toIntOrNull() ?: 0,
+                    fatText.toIntOrNull() ?: 0
                 )
-                SoftChip(
-                    label = "常吃(${favoriteFoods.size})",
-                    selected = showFavoritesOnly,
-                    onClick = { showFavoritesOnly = true; selectedCategory = null }
-                )
-                FoodCategory.entries.forEach { cat ->
-                    SoftChip(
-                        label = cat.label,
-                        selected = !showFavoritesOnly && selectedCategory == cat,
-                        onClick = { showFavoritesOnly = false; selectedCategory = cat }
-                    )
-                }
+                onDismiss()
             }
+        )
+    }
+}
 
-            Spacer(modifier = Modifier.height(12.dp))
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun DailyStatusSheet(
+    currentStatus: DailyStatus,
+    onDismiss: () -> Unit,
+    onSave: (Float?, Float?, Float?, List<String>, String) -> Unit
+) {
+    val focusManager = LocalFocusManager.current
+    var sleepText by remember(currentStatus) {
+        mutableStateOf(currentStatus.sleepHours?.let { String.format(Locale.US, "%.1f", it) } ?: "")
+    }
+    var bodyFatText by remember(currentStatus) {
+        mutableStateOf(currentStatus.bodyFatPercent?.let { String.format(Locale.US, "%.1f", it) } ?: "")
+    }
+    var waistText by remember(currentStatus) {
+        mutableStateOf(currentStatus.waistCm?.let { String.format(Locale.US, "%.1f", it) } ?: "")
+    }
+    var selectedTags by remember(currentStatus) { mutableStateOf(currentStatus.moodTags.toSet()) }
+    var noteText by remember(currentStatus) { mutableStateOf(currentStatus.note) }
 
-            // Serving selector card when a food is tapped
-            val selectedItem = pickedFood
-            if (selectedItem != null) {
-                val scaledKcal = (selectedItem.calories * servingMultiplier).roundToInt()
-                val scaledP = (selectedItem.proteinG * servingMultiplier).roundToInt()
-                val scaledC = (selectedItem.carbsG * servingMultiplier).roundToInt()
-                val scaledF = (selectedItem.fatG * servingMultiplier).roundToInt()
+    QingLvBottomSheet(onDismissRequest = onDismiss) {
+        Text(
+            text = "今日身体维度与状态",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = QingLvColors.InkPrimary
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "全部选填，帮助你读懂身体变化的原因",
+            fontSize = 13.sp,
+            color = QingLvColors.InkMuted
+        )
+        Spacer(modifier = Modifier.height(16.dp))
 
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SoftInputField(
+                value = sleepText,
+                onValueChange = { sleepText = it },
+                label = "睡眠 (小时)",
+                placeholder = "7.5",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Right) }),
+                modifier = Modifier.weight(1f)
+            )
+            SoftInputField(
+                value = bodyFatText,
+                onValueChange = { bodyFatText = it },
+                label = "体脂率 (%)",
+                placeholder = "22.5",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Right) }),
+                modifier = Modifier.weight(1f)
+            )
+            SoftInputField(
+                value = waistText,
+                onValueChange = { waistText = it },
+                label = "腰围 (cm)",
+                placeholder = "72",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            text = "今日状态标签",
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = QingLvColors.InkPrimary
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            HealthPresets.moodTags.forEach { tag ->
+                val picked = selectedTags.contains(tag)
+                SoftChip(
+                    label = tag,
+                    selected = picked,
+                    onClick = {
+                        selectedTags = if (picked) selectedTags - tag else selectedTags + tag
+                    }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+        SoftInputField(
+            value = noteText,
+            onValueChange = { noteText = it },
+            label = "今日随手记（可选）",
+            placeholder = "如：早睡了一小时，精神很棒",
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() })
+        )
+
+        Spacer(modifier = Modifier.height(20.dp))
+        PrimaryLimeButton(
+            text = "保存状态记录",
+            onClick = {
+                onSave(
+                    bodyFatText.toFloatOrNull()?.coerceIn(3f, 70f),
+                    waistText.toFloatOrNull()?.coerceIn(40f, 180f),
+                    sleepText.toFloatOrNull()?.coerceIn(0f, 24f),
+                    selectedTags.toList(),
+                    noteText
+                )
+                onDismiss()
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun RemindersSheet(
+    reminders: List<ReminderItem>,
+    onUpdateReminder: (ReminderItem) -> Unit,
+    onRequestPermissionIfNeeded: () -> Unit,
+    onSendTestNotification: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var expandedTimeId by remember { mutableStateOf<String?>(null) }
+
+    QingLvBottomSheet(onDismissRequest = onDismiss) {
+        Text(
+            text = "定时健康提醒",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = QingLvColors.InkPrimary
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "在合适的时间温柔提醒，点时间可展开快捷时段",
+            fontSize = 13.sp,
+            color = QingLvColors.InkMuted
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            reminders.forEach { item ->
+                val timeExpanded = expandedTimeId == item.id
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -854,385 +786,136 @@ fun FoodLibrarySheet(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = selectedItem.name,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
+                                text = item.title,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 color = QingLvColors.InkPrimary
                             )
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "基准：${selectedItem.servingDesc}",
+                                text = item.subtitle,
                                 fontSize = 12.sp,
                                 color = QingLvColors.InkMuted
                             )
                         }
-                        Text(
-                            text = "$scaledKcal kcal",
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = QingLvColors.VioletPrimary
+                        SoftSwitch(
+                            checked = item.enabled,
+                            onCheckedChange = { checked ->
+                                if (checked) onRequestPermissionIfNeeded()
+                                onUpdateReminder(item.copy(enabled = checked))
+                            }
                         )
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "蛋白 ${scaledP}g · 碳水 ${scaledC}g · 脂肪 ${scaledF}g",
-                        fontSize = 12.sp,
-                        color = QingLvColors.InkSecondary
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Spacer(modifier = Modifier.height(10.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf(0.5f to "0.5份", 1f to "1份", 1.5f to "1.5份", 2f to "2份").forEach { (mult, label) ->
-                            val active = servingMultiplier == mult
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (active) QingLvColors.VioletPrimary else QingLvColors.CardSurface)
-                                    .bounceClickable(pressedScale = 0.92f) { servingMultiplier = mult }
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (active) Color.White else QingLvColors.InkSecondary
-                                )
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(14.dp))
-                    PrimaryLimeButton(
-                        text = "添加到${mealType.label} (+$scaledKcal kcal)",
-                        onClick = {
-                            val labelName = if (servingMultiplier == 1f) {
-                                selectedItem.name
-                            } else {
-                                "${selectedItem.name} ×${servingMultiplier}份"
-                            }
-                            onAddMeal(mealType, labelName, scaledKcal, scaledP, scaledC, scaledF)
-                            onDismiss()
-                        }
-                    )
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-            }
-
-            // Food list
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 310.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(results, key = { it.name }) { item ->
-                    val isFav = favoriteNames.contains(item.name)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(
-                                if (pickedFood?.name == item.name) QingLvColors.VioletSoft
-                                else QingLvColors.InputSurface
-                            )
-                            .bounceClickable(pressedScale = 0.97f) {
-                                pickedFood = item
-                                servingMultiplier = 1f
-                            }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = item.name,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = QingLvColors.InkPrimary
-                            )
-                            Text(
-                                text = "${item.servingDesc} · ${item.calories} kcal · 蛋${item.proteinG} 碳${item.carbsG} 脂${item.fatG}",
-                                fontSize = 11.sp,
-                                color = QingLvColors.InkMuted
-                            )
-                        }
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .bounceClickable(pressedScale = 0.85f) {
-                                    onToggleFavorite(
-                                        FavoriteFood(
-                                            name = item.name,
-                                            servingDesc = item.servingDesc,
-                                            mealType = item.defaultMealType,
-                                            calories = item.calories,
-                                            proteinG = item.proteinG,
-                                            carbsG = item.carbsG,
-                                            fatG = item.fatG
-                                        )
-                                    )
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (isFav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                contentDescription = "收藏常吃",
-                                tint = if (isFav) QingLvColors.PeachInk else QingLvColors.InkMuted,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-fun DailyStatusSheet(
-    currentStatus: DailyStatus,
-    onDismiss: () -> Unit,
-    onSave: (Float?, Float?, Float?, List<String>, String) -> Unit
-) {
-    var sleepText by remember(currentStatus) {
-        mutableStateOf(currentStatus.sleepHours?.let { String.format(Locale.US, "%.1f", it) } ?: "")
-    }
-    var bodyFatText by remember(currentStatus) {
-        mutableStateOf(currentStatus.bodyFatPercent?.let { String.format(Locale.US, "%.1f", it) } ?: "")
-    }
-    var waistText by remember(currentStatus) {
-        mutableStateOf(currentStatus.waistCm?.let { String.format(Locale.US, "%.1f", it) } ?: "")
-    }
-    var selectedTags by remember(currentStatus) { mutableStateOf(currentStatus.moodTags.toSet()) }
-    var noteText by remember(currentStatus) { mutableStateOf(currentStatus.note) }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = QingLvColors.SheetSurface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 8.dp)
-                .padding(bottom = 28.dp)
-        ) {
-            Text(
-                text = "今日身体维度与状态",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = QingLvColors.InkPrimary
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "全部选填，帮助你读懂身体变化的原因",
-                fontSize = 13.sp,
-                color = QingLvColors.InkMuted
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SoftInputField(
-                    value = sleepText,
-                    onValueChange = { sleepText = it },
-                    label = "睡眠 (小时)",
-                    placeholder = "7.5",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.weight(1f)
-                )
-                SoftInputField(
-                    value = bodyFatText,
-                    onValueChange = { bodyFatText = it },
-                    label = "体脂率 (%)",
-                    placeholder = "22.5",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.weight(1f)
-                )
-                SoftInputField(
-                    value = waistText,
-                    onValueChange = { waistText = it },
-                    label = "腰围 (cm)",
-                    placeholder = "72",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = "今日状态标签",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = QingLvColors.InkPrimary
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                HealthPresets.moodTags.forEach { tag ->
-                    val picked = selectedTags.contains(tag)
-                    SoftChip(
-                        label = tag,
-                        selected = picked,
-                        onClick = {
-                            selectedTags = if (picked) selectedTags - tag else selectedTags + tag
-                        }
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-            SoftInputField(
-                value = noteText,
-                onValueChange = { noteText = it },
-                label = "今日随手记（可选）",
-                placeholder = "如：早睡了一小时，精神很棒"
-            )
-
-            Spacer(modifier = Modifier.height(20.dp))
-            PrimaryLimeButton(
-                text = "保存状态记录",
-                onClick = {
-                    onSave(
-                        bodyFatText.toFloatOrNull()?.coerceIn(3f, 70f),
-                        waistText.toFloatOrNull()?.coerceIn(40f, 180f),
-                        sleepText.toFloatOrNull()?.coerceIn(0f, 24f),
-                        selectedTags.toList(),
-                        noteText
-                    )
-                    onDismiss()
-                }
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun RemindersSheet(
-    reminders: List<ReminderItem>,
-    onUpdateReminder: (ReminderItem) -> Unit,
-    onRequestPermissionIfNeeded: () -> Unit,
-    onSendTestNotification: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = QingLvColors.SheetSurface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 8.dp)
-                .padding(bottom = 28.dp)
-        ) {
-            Text(
-                text = "定时健康提醒",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = QingLvColors.InkPrimary
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "在合适的时间温柔提醒，不打扰你的专注节奏",
-                fontSize = 13.sp,
-                color = QingLvColors.InkMuted
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                reminders.forEach { item ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(QingLvColors.InputSurface)
-                            .padding(16.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = item.title,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = QingLvColors.InkPrimary
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = item.subtitle,
-                                    fontSize = 12.sp,
-                                    color = QingLvColors.InkMuted
-                                )
-                            }
-                            SoftSwitch(
-                                checked = item.enabled,
-                                onCheckedChange = { checked ->
-                                    if (checked) onRequestPermissionIfNeeded()
-                                    onUpdateReminder(item.copy(enabled = checked))
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(QingLvColors.CardSurface)
+                                .bounceClickable(pressedScale = 0.94f) {
+                                    expandedTimeId = if (timeExpanded) null else item.id
                                 }
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "提醒时间：${item.formattedTime}",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = QingLvColors.VioletPrimary
+                                text = item.formattedTime,
+                                style = TextStyle(
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = QingLvColors.VioletPrimary,
+                                    fontFeatureSettings = "tnum"
+                                )
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(CircleShape)
-                                        .background(QingLvColors.CardSurface)
-                                        .bounceClickable(pressedScale = 0.88f) {
-                                            val totalMins = (item.hour * 60 + item.minute - 15 + 1440) % 1440
-                                            onUpdateReminder(item.copy(hour = totalMins / 60, minute = totalMins % 60))
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Remove,
-                                        contentDescription = "早15分钟",
-                                        tint = QingLvColors.InkSecondary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = if (timeExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = "展开快捷时间",
+                                tint = QingLvColors.InkMuted,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SoftIconButton(
+                                icon = Icons.Rounded.Remove,
+                                contentDescription = "早15分钟",
+                                tint = QingLvColors.InkSecondary,
+                                containerColor = QingLvColors.CardSurface,
+                                touchSize = 38.dp,
+                                iconSize = 17.dp,
+                                onClick = {
+                                    val totalMins = (item.hour * 60 + item.minute - 15 + 1440) % 1440
+                                    onUpdateReminder(item.copy(hour = totalMins / 60, minute = totalMins % 60))
                                 }
-                                Box(
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(CircleShape)
-                                        .background(QingLvColors.CardSurface)
-                                        .bounceClickable(pressedScale = 0.88f) {
-                                            val totalMins = (item.hour * 60 + item.minute + 15) % 1440
-                                            onUpdateReminder(item.copy(hour = totalMins / 60, minute = totalMins % 60))
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = "晚15分钟",
-                                        tint = QingLvColors.InkSecondary,
-                                        modifier = Modifier.size(16.dp)
+                            )
+                            SoftIconButton(
+                                icon = Icons.Rounded.Add,
+                                contentDescription = "晚15分钟",
+                                tint = QingLvColors.InkSecondary,
+                                containerColor = QingLvColors.CardSurface,
+                                touchSize = 38.dp,
+                                iconSize = 17.dp,
+                                onClick = {
+                                    val totalMins = (item.hour * 60 + item.minute + 15) % 1440
+                                    onUpdateReminder(item.copy(hour = totalMins / 60, minute = totalMins % 60))
+                                }
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(visible = timeExpanded) {
+                        Column(modifier = Modifier.padding(top = 12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SoftTextAction(
+                                    text = "-1 小时",
+                                    containerColor = QingLvColors.CardSurface,
+                                    contentColor = QingLvColors.InkSecondary,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        val totalMins = (item.hour * 60 + item.minute - 60 + 1440) % 1440
+                                        onUpdateReminder(item.copy(hour = totalMins / 60, minute = totalMins % 60))
+                                    }
+                                )
+                                SoftTextAction(
+                                    text = "+1 小时",
+                                    containerColor = QingLvColors.CardSurface,
+                                    contentColor = QingLvColors.VioletPrimary,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        val totalMins = (item.hour * 60 + item.minute + 60) % 1440
+                                        onUpdateReminder(item.copy(hour = totalMins / 60, minute = totalMins % 60))
+                                    }
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(
+                                    7 to 30, 8 to 0, 10 to 30, 15 to 0, 18 to 30, 21 to 0
+                                ).forEach { (h, m) ->
+                                    val active = item.hour == h && item.minute == m
+                                    val label = String.format(Locale.US, "%02d:%02d", h, m)
+                                    SoftTextAction(
+                                        text = label,
+                                        containerColor = if (active) QingLvColors.VioletPrimary else QingLvColors.CardSurface,
+                                        contentColor = if (active) QingLvColors.OnVioletPrimary else QingLvColors.InkSecondary,
+                                        fontSize = 12.sp,
+                                        onClick = {
+                                            onUpdateReminder(item.copy(hour = h, minute = m))
+                                        }
                                     )
                                 }
                             }
@@ -1240,132 +923,115 @@ fun RemindersSheet(
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(16.dp))
-            SoftSecondaryButton(
-                text = "发送一条测试通知",
-                icon = Icons.Rounded.NotificationsActive,
-                onClick = {
-                    onRequestPermissionIfNeeded()
-                    onSendTestNotification()
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
         }
+
+        Spacer(modifier = Modifier.height(16.dp))
+        SoftSecondaryButton(
+            text = "发送一条测试通知",
+            icon = Icons.Rounded.NotificationsActive,
+            onClick = {
+                onRequestPermissionIfNeeded()
+                onSendTestNotification()
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileEditSheet(
     currentGoals: UserGoals,
     onDismiss: () -> Unit,
     onSave: (String, String) -> Unit
 ) {
+    val focusManager = LocalFocusManager.current
     var selectedAvatarId by remember(currentGoals) { mutableStateOf(currentGoals.avatarId) }
     var nicknameText by remember(currentGoals) { mutableStateOf(currentGoals.nickname) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = QingLvColors.SheetSurface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 8.dp)
-                .padding(bottom = 28.dp)
-        ) {
-            Text(
-                text = "编辑头像与昵称",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = QingLvColors.InkPrimary
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "挑选一个喜欢的轻律默认图标头像",
-                fontSize = 13.sp,
-                color = QingLvColors.InkMuted
-            )
-            Spacer(modifier = Modifier.height(18.dp))
+    QingLvBottomSheet(onDismissRequest = onDismiss) {
+        Text(
+            text = "编辑头像与昵称",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = QingLvColors.InkPrimary
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "挑选一个喜欢的轻律默认图标头像",
+            fontSize = 13.sp,
+            color = QingLvColors.InkMuted
+        )
+        Spacer(modifier = Modifier.height(18.dp))
 
-            // 4x2 Avatar Preset Grid
-            val rows = AvatarPresets.all.chunked(4)
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                rows.forEach { rowItems ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        rowItems.forEach { preset ->
-                            val isSelected = preset.id == selectedAvatarId
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .width(72.dp)
-                                    .bounceClickable(pressedScale = 0.90f) {
-                                        selectedAvatarId = preset.id
-                                    }
-                            ) {
-                                AvatarBadge(
-                                    avatarId = preset.id,
-                                    size = 56.dp,
-                                    selected = isSelected,
-                                    borderColor = if (isSelected) QingLvColors.VioletPrimary else Color.Transparent
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(
-                                    text = preset.label,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isSelected) QingLvColors.VioletPrimary else QingLvColors.InkMuted
-                                )
-                            }
+        // 4x2 Avatar Preset Grid
+        val rows = AvatarPresets.all.chunked(4)
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            rows.forEach { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    rowItems.forEach { preset ->
+                        val isSelected = preset.id == selectedAvatarId
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .width(72.dp)
+                                .bounceClickable(pressedScale = 0.90f) {
+                                    selectedAvatarId = preset.id
+                                }
+                        ) {
+                            AvatarBadge(
+                                avatarId = preset.id,
+                                size = 56.dp,
+                                selected = isSelected,
+                                borderColor = if (isSelected) QingLvColors.VioletPrimary else Color.Transparent
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = preset.label,
+                                fontSize = 11.sp,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (isSelected) QingLvColors.VioletPrimary else QingLvColors.InkMuted
+                            )
                         }
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            SoftInputField(
-                value = nicknameText,
-                onValueChange = { if (it.length <= 16) nicknameText = it },
-                label = "昵称",
-                placeholder = "轻律伙伴"
-            )
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            PrimaryLimeButton(
-                text = "保存资料",
-                onClick = {
-                    onSave(selectedAvatarId, nicknameText.trim().ifBlank { "轻律伙伴" })
-                    onDismiss()
-                }
-            )
         }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        SoftInputField(
+            value = nicknameText,
+            onValueChange = { if (it.length <= 16) nicknameText = it },
+            label = "昵称",
+            placeholder = "轻律伙伴",
+            showClearButton = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() })
+        )
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        PrimaryLimeButton(
+            text = "保存资料",
+            onClick = {
+                onSave(selectedAvatarId, nicknameText.trim().ifBlank { "轻律伙伴" })
+                onDismiss()
+            }
+        )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun GoalsSettingsSheet(
     currentGoals: UserGoals,
-    updateState: UpdateState,
     onDismiss: () -> Unit,
-    onSave: (UserGoals) -> Unit,
-    onOpenReminders: () -> Unit,
-    onExportBackup: () -> Unit,
-    onImportBackup: () -> Unit,
-    onOpenPrivacy: () -> Unit,
-    onRecoverBackup: () -> Unit,
-    onCheckUpdate: () -> Unit
+    onSave: (UserGoals) -> Unit
 ) {
+    val focusManager = LocalFocusManager.current
     var selectedUnit by remember { mutableStateOf(currentGoals.weightUnit) }
-    var selectedTheme by remember { mutableStateOf(currentGoals.themeMode) }
     var heightText by remember { mutableStateOf(String.format(Locale.US, "%.0f", currentGoals.heightCm)) }
     var targetWeightText by remember {
         mutableStateOf(WeightConverter.formatValue(currentGoals.targetWeightKg, currentGoals.weightUnit))
@@ -1374,164 +1040,122 @@ fun GoalsSettingsSheet(
     var exerciseText by remember { mutableStateOf(currentGoals.dailyExerciseMinutesTarget.toString()) }
     var waterText by remember { mutableStateOf(currentGoals.dailyWaterCupsTarget.toString()) }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = QingLvColors.SheetSurface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 8.dp)
-                .padding(bottom = 28.dp)
+    QingLvBottomSheet(onDismissRequest = onDismiss) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "目标与偏好设置",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = QingLvColors.InkPrimary
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "自定义每日目标、体重单位与外观主题",
-                fontSize = 13.sp,
-                color = QingLvColors.InkMuted
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = "外观主题",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = QingLvColors.InkPrimary
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ThemeMode.entries.forEach { mode ->
-                    SoftChip(
-                        label = mode.label,
-                        selected = mode == selectedTheme,
-                        onClick = { selectedTheme = mode },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Text(
-                text = "全局体重单位",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = QingLvColors.InkPrimary
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                WeightUnit.entries.forEach { unit ->
-                    SoftChip(
-                        label = unit.label,
-                        selected = unit == selectedUnit,
-                        onClick = {
-                            if (unit != selectedUnit) {
-                                val currentVal = targetWeightText.toFloatOrNull()
-                                if (currentVal != null) {
-                                    val asKg = WeightConverter.displayToKg(currentVal, selectedUnit)
-                                    targetWeightText = WeightConverter.formatValue(asKg, unit)
-                                }
-                                selectedUnit = unit
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SoftInputField(
-                    value = heightText,
-                    onValueChange = { heightText = it },
-                    label = "身高 (cm)",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "我的健康目标",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = QingLvColors.InkPrimary
                 )
-                SoftInputField(
-                    value = targetWeightText,
-                    onValueChange = { targetWeightText = it },
-                    label = "目标体重 (${selectedUnit.symbol})",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.weight(1f)
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = "自定义身体维度与每日温和目标",
+                    fontSize = 13.sp,
+                    color = QingLvColors.InkMuted
                 )
             }
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SoftInputField(
-                    value = calorieText,
-                    onValueChange = { calorieText = it },
-                    label = "热量目标 (kcal)",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f)
-                )
-                SoftInputField(
-                    value = exerciseText,
-                    onValueChange = { exerciseText = it },
-                    label = "运动目标 (分钟)",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-
-            SoftInputField(
-                value = waterText,
-                onValueChange = { waterText = it },
-                label = "饮水目标 (杯，每杯 250ml)",
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-            )
-            Spacer(modifier = Modifier.height(18.dp))
-
-            PrimaryLimeButton(
-                text = "保存目标",
-                enabled = true,
+            SoftTextAction(
+                text = "单位：${selectedUnit.symbol} · 切换",
+                containerColor = QingLvColors.VioletSoft,
+                contentColor = QingLvColors.VioletPrimary,
+                fontSize = 12.sp,
                 onClick = {
-                    val targetDisplay = targetWeightText.toFloatOrNull()
-                    val targetKg = targetDisplay?.let { WeightConverter.displayToKg(it, selectedUnit) }
-                        ?.coerceIn(30f, 200f)
-                        ?: currentGoals.targetWeightKg
-
-                    onSave(
-                        currentGoals.copy(
-                            heightCm = heightText.toFloatOrNull()?.coerceIn(100f, 250f)
-                                ?: currentGoals.heightCm,
-                            targetWeightKg = targetKg,
-                            dailyCalorieTarget = calorieText.toIntOrNull()?.coerceIn(800, 5000)
-                                ?: currentGoals.dailyCalorieTarget,
-                            dailyExerciseMinutesTarget = exerciseText.toIntOrNull()?.coerceIn(5, 300)
-                                ?: currentGoals.dailyExerciseMinutesTarget,
-                            dailyWaterCupsTarget = waterText.toIntOrNull()?.coerceIn(1, 20)
-                                ?: currentGoals.dailyWaterCupsTarget,
-                            weightUnit = selectedUnit,
-                            themeMode = selectedTheme
-                        )
-                    )
-                    onDismiss()
+                    val nextUnit = if (selectedUnit == WeightUnit.KG) WeightUnit.JIN else WeightUnit.KG
+                    val currentVal = targetWeightText.toFloatOrNull()
+                    if (currentVal != null) {
+                        val asKg = WeightConverter.displayToKg(currentVal, selectedUnit)
+                        targetWeightText = WeightConverter.formatValue(asKg, nextUnit)
+                    }
+                    selectedUnit = nextUnit
                 }
             )
         }
+        Spacer(modifier = Modifier.height(18.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SoftInputField(
+                value = heightText,
+                onValueChange = { heightText = it },
+                label = "身高 (cm)",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Right) }),
+                modifier = Modifier.weight(1f)
+            )
+            SoftInputField(
+                value = targetWeightText,
+                onValueChange = { targetWeightText = it },
+                label = "目标体重 (${selectedUnit.symbol})",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SoftInputField(
+                value = calorieText,
+                onValueChange = { calorieText = it },
+                label = "热量目标 (kcal)",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Right) }),
+                modifier = Modifier.weight(1f)
+            )
+            SoftInputField(
+                value = exerciseText,
+                onValueChange = { exerciseText = it },
+                label = "运动目标 (分钟)",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+
+        SoftInputField(
+            value = waterText,
+            onValueChange = { waterText = it },
+            label = "饮水目标 (杯，每杯 250ml)",
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() })
+        )
+        Spacer(modifier = Modifier.height(20.dp))
+
+        PrimaryLimeButton(
+            text = "保存目标",
+            enabled = true,
+            onClick = {
+                val targetDisplay = targetWeightText.toFloatOrNull()
+                val targetKg = targetDisplay?.let { WeightConverter.displayToKg(it, selectedUnit) }
+                    ?.coerceIn(30f, 200f)
+                    ?: currentGoals.targetWeightKg
+
+                onSave(
+                    currentGoals.copy(
+                        heightCm = heightText.toFloatOrNull()?.coerceIn(100f, 250f)
+                            ?: currentGoals.heightCm,
+                        targetWeightKg = targetKg,
+                        dailyCalorieTarget = calorieText.toIntOrNull()?.coerceIn(800, 5000)
+                            ?: currentGoals.dailyCalorieTarget,
+                        dailyExerciseMinutesTarget = exerciseText.toIntOrNull()?.coerceIn(5, 300)
+                            ?: currentGoals.dailyExerciseMinutesTarget,
+                        dailyWaterCupsTarget = waterText.toIntOrNull()?.coerceIn(1, 20)
+                            ?: currentGoals.dailyWaterCupsTarget,
+                        weightUnit = selectedUnit
+                    )
+                )
+                onDismiss()
+            }
+        )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppUpdateSheet(
     updateState: UpdateState,
@@ -1555,174 +1179,157 @@ fun AppUpdateSheet(
         ""
     }
 
-    ModalBottomSheet(
-        onDismissRequest = { if (!isDownloading) onDismiss() },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = QingLvColors.SheetSurface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    QingLvBottomSheet(
+        onDismissRequest = { if (!isDownloading) onDismiss() }
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 8.dp)
-                .padding(bottom = 28.dp)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(QingLvColors.PlumHeroStart)
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(QingLvColors.PlumHeroStart)
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                ) {
-                    Text(
-                        text = "NEW v${info.versionName}",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = QingLvColors.LimeAccent
-                    )
-                }
-                if (sizeMb.isNotBlank()) {
-                    Text(
-                        text = "安装包 $sizeMb",
-                        fontSize = 12.sp,
-                        color = QingLvColors.InkMuted
-                    )
-                }
+                Text(
+                    text = "NEW v${info.versionName}",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = QingLvColors.LimeAccent
+                )
             }
+            if (sizeMb.isNotBlank()) {
+                Text(
+                    text = "安装包 $sizeMb",
+                    fontSize = 12.sp,
+                    color = QingLvColors.InkMuted
+                )
+            }
+        }
 
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+            text = "发现轻律新版本",
+            fontSize = 21.sp,
+            fontWeight = FontWeight.Bold,
+            color = QingLvColors.InkPrimary
+        )
+
+        if (info.releaseNotes.isNotEmpty()) {
             Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = "发现轻律新版本",
-                fontSize = 21.sp,
-                fontWeight = FontWeight.Bold,
-                color = QingLvColors.InkPrimary
-            )
-
-            if (info.releaseNotes.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(QingLvColors.InputSurface)
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    info.releaseNotes.forEach { line ->
-                        Text(
-                            text = "• $line",
-                            fontSize = 13.sp,
-                            lineHeight = 19.sp,
-                            color = QingLvColors.InkSecondary
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-
-            when (updateState) {
-                is UpdateState.Available -> {
-                    PrimaryLimeButton(
-                        text = "立即下载并安装",
-                        onClick = { onStartDownload(info) }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(QingLvColors.InputSurface)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                info.releaseNotes.forEach { line ->
+                    Text(
+                        text = "• $line",
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        color = QingLvColors.InkSecondary
                     )
                 }
+            }
+        }
 
-                is UpdateState.Downloading -> {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "正在下载并校验安装包...",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = QingLvColors.InkPrimary
-                            )
-                            Text(
-                                text = "${updateState.progressPercent}%",
+        Spacer(modifier = Modifier.height(18.dp))
+
+        when (updateState) {
+            is UpdateState.Available -> {
+                PrimaryLimeButton(
+                    text = "立即下载并安装",
+                    onClick = { onStartDownload(info) }
+                )
+            }
+
+            is UpdateState.Downloading -> {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "正在下载并校验安装包...",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = QingLvColors.InkPrimary
+                        )
+                        Text(
+                            text = "${updateState.progressPercent}%",
+                            style = TextStyle(
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = QingLvColors.VioletPrimary
+                                color = QingLvColors.VioletPrimary,
+                                fontFeatureSettings = "tnum"
                             )
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        LinearProgressIndicator(
-                            progress = { updateState.progressPercent / 100f },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(10.dp)
-                                .clip(RoundedCornerShape(5.dp)),
-                            color = QingLvColors.VioletPrimary,
-                            trackColor = QingLvColors.VioletSoft,
-                            strokeCap = StrokeCap.Round
                         )
                     }
-                }
-
-                is UpdateState.ReadyToInstall -> {
-                    if (updateState.needsPermissionHint) {
-                        Text(
-                            text = "请在系统设置中允许「轻律」安装应用，授权后返回点击下方按钮即可安装。",
-                            fontSize = 12.sp,
-                            color = QingLvColors.PeachInk,
-                            modifier = Modifier.padding(bottom = 12.dp)
-                        )
-                    }
-                    PrimaryLimeButton(
-                        text = if (updateState.needsPermissionHint) "已授权，立即安装" else "立即安装 v${info.versionName}",
-                        onClick = onRetryInstall
+                    Spacer(modifier = Modifier.height(10.dp))
+                    SoftProgressBar(
+                        progress = updateState.progressPercent / 100f,
+                        height = 10.dp,
+                        color = QingLvColors.VioletPrimary,
+                        trackColor = QingLvColors.VioletSoft
                     )
                 }
+            }
 
-                is UpdateState.Error -> {
+            is UpdateState.ReadyToInstall -> {
+                if (updateState.needsPermissionHint) {
                     Text(
-                        text = updateState.message,
-                        fontSize = 13.sp,
+                        text = "请在系统设置中允许「轻律」安装应用，授权后返回点击下方按钮即可安装。",
+                        fontSize = 12.sp,
                         color = QingLvColors.PeachInk,
                         modifier = Modifier.padding(bottom = 12.dp)
                     )
-                    PrimaryLimeButton(
-                        text = "重新下载",
-                        onClick = { onStartDownload(info) }
-                    )
                 }
-
-                else -> Unit
+                PrimaryLimeButton(
+                    text = if (updateState.needsPermissionHint) "已授权，立即安装" else "立即安装 v${info.versionName}",
+                    onClick = onRetryInstall
+                )
             }
 
-            if (!isDownloading) {
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "在浏览器打开下载页",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = QingLvColors.VioletPrimary,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .bounceClickable(pressedScale = 0.94f) { onOpenInBrowser(info.downloadPageUrl) }
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                    )
-                    Text(
-                        text = "稍后再说",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = QingLvColors.InkMuted,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .bounceClickable(pressedScale = 0.94f, onClick = onDismiss)
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                    )
-                }
+            is UpdateState.Error -> {
+                Text(
+                    text = updateState.message,
+                    fontSize = 13.sp,
+                    color = QingLvColors.PeachInk,
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
+                PrimaryLimeButton(
+                    text = "重新下载",
+                    onClick = { onStartDownload(info) }
+                )
+            }
+
+            else -> Unit
+        }
+
+        if (!isDownloading) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                SoftTextAction(
+                    text = "在浏览器打开下载页",
+                    contentColor = QingLvColors.VioletPrimary,
+                    fontSize = 13.sp,
+                    horizontalPadding = 8.dp,
+                    onClick = { onOpenInBrowser(info.downloadPageUrl) }
+                )
+                SoftTextAction(
+                    text = "稍后再说",
+                    contentColor = QingLvColors.InkMuted,
+                    fontSize = 13.sp,
+                    horizontalPadding = 8.dp,
+                    onClick = onDismiss
+                )
             }
         }
     }

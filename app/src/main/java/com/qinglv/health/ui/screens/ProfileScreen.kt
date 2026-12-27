@@ -44,6 +44,7 @@ import com.qinglv.health.ui.HealthUiState
 import com.qinglv.health.ui.components.AvatarBadge
 import com.qinglv.health.ui.components.CleanCard
 import com.qinglv.health.ui.components.bounceClickable
+import com.qinglv.health.ui.components.mainTabBottomPadding
 import com.qinglv.health.ui.theme.QingLvColors
 import java.util.Locale
 
@@ -63,7 +64,7 @@ fun ProfileScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 116.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = mainTabBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Page Header

@@ -130,6 +130,9 @@ data class HealthUiState(
     val calorieRemaining: Int
         get() = (goals.dailyCalorieTarget - netCalories).coerceAtLeast(0)
 
+    val calorieExceeded: Int
+        get() = (netCalories - goals.dailyCalorieTarget).coerceAtLeast(0)
+
     val totalExerciseMinutes: Int
         get() = dayWorkouts.sumOf { it.durationMinutes }
 

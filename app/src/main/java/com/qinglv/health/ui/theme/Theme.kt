@@ -31,6 +31,7 @@ data class QingLvPalette(
     val limeTextOnDark: Color,
     val inkOnLime: Color,
     val violetPrimary: Color,
+    val onVioletPrimary: Color,
     val violetSoft: Color,
     val mintSoft: Color,
     val mintInk: Color,
@@ -61,6 +62,7 @@ private val LightQingLvPalette = QingLvPalette(
     limeTextOnDark = Color(0xFFC8EE6D),
     inkOnLime = Color(0xFF1E1B2E),
     violetPrimary = Color(0xFF7461F2),
+    onVioletPrimary = Color(0xFFFFFFFF),
     violetSoft = Color(0xFFEFECFF),
     mintSoft = Color(0xFFEAF7DC),
     mintInk = Color(0xFF48731E),
@@ -91,6 +93,7 @@ private val DarkQingLvPalette = QingLvPalette(
     limeTextOnDark = Color(0xFFC8EE6D),
     inkOnLime = Color(0xFF1A1728),
     violetPrimary = Color(0xFF9E8CFF),
+    onVioletPrimary = Color(0xFF14111F),
     violetSoft = Color(0xFF2D264A),
     mintSoft = Color(0xFF1F2F21),
     mintInk = Color(0xFFA2DF78),
@@ -136,6 +139,8 @@ object QingLvColors {
         @Composable @ReadOnlyComposable get() = LocalQingLvPalette.current.inkOnLime
     val VioletPrimary: Color
         @Composable @ReadOnlyComposable get() = LocalQingLvPalette.current.violetPrimary
+    val OnVioletPrimary: Color
+        @Composable @ReadOnlyComposable get() = LocalQingLvPalette.current.onVioletPrimary
     val VioletSoft: Color
         @Composable @ReadOnlyComposable get() = LocalQingLvPalette.current.violetSoft
     val MintSoft: Color

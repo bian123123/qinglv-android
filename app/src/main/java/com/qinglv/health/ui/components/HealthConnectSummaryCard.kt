@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -19,6 +18,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -216,32 +216,58 @@ fun HealthConnectSummaryCard(
                         }
                         Text("可读取的数据取决于设备支持及已同步的健康 App。",
                             fontSize = 12.sp, color = QingLvColors.InkMuted)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            TextButton(onClick = { refresh++ }, enabled = !loading) { Text("刷新") }
-                            TextButton(onClick = {
-                                try {
-                                    permissionRequest.launch(HealthConnectData.permissions)
-                                } catch (_: Exception) {
-                                    if (!HealthConnectData.openSettings(context)) error = "无法打开权限设置。"
-                                }
-                            }) { Text("管理授权") }
-                            TextButton(enabled = !disconnecting, onClick = {
-                                disconnecting = true
-                                HealthConnectData.setEnabled(app, false)
-                                enabled = false
-                                summary = null
-                                scope.launch {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SoftTextAction(
+                                text = "刷新",
+                                enabled = !loading,
+                                containerColor = QingLvColors.InputSurface,
+                                contentColor = QingLvColors.InkPrimary,
+                                fontSize = 12.sp,
+                                modifier = Modifier.weight(1f),
+                                onClick = { refresh++ }
+                            )
+                            SoftTextAction(
+                                text = "管理授权",
+                                containerColor = QingLvColors.VioletSoft,
+                                contentColor = QingLvColors.VioletPrimary,
+                                fontSize = 12.sp,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
                                     try {
-                                        HealthConnectData.disconnect(app)
-                                    } catch (cancel: CancellationException) {
-                                        throw cancel
+                                        permissionRequest.launch(HealthConnectData.permissions)
                                     } catch (_: Exception) {
-                                        error = "轻律已停止读取；如需撤销系统授权，请在健康连接设置完成。"
-                                    } finally {
-                                        disconnecting = false
+                                        if (!HealthConnectData.openSettings(context)) error = "无法打开权限设置。"
                                     }
                                 }
-                            }) { Text("断开") }
+                            )
+                            SoftTextAction(
+                                text = "断开",
+                                enabled = !disconnecting,
+                                containerColor = QingLvColors.PeachSoft,
+                                contentColor = QingLvColors.PeachInk,
+                                fontSize = 12.sp,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    disconnecting = true
+                                    HealthConnectData.setEnabled(app, false)
+                                    enabled = false
+                                    summary = null
+                                    scope.launch {
+                                        try {
+                                            HealthConnectData.disconnect(app)
+                                        } catch (cancel: CancellationException) {
+                                            throw cancel
+                                        } catch (_: Exception) {
+                                            error = "轻律已停止读取；如需撤销系统授权，请在健康连接设置完成。"
+                                        } finally {
+                                            disconnecting = false
+                                        }
+                                    }
+                                }
+                            )
                         }
                     }
                 }
@@ -254,6 +280,14 @@ fun HealthConnectSummaryCard(
 private fun Metric(label: String, value: String, modifier: Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, fontSize = 12.sp, color = QingLvColors.InkSecondary)
-        Text(value, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = QingLvColors.InkPrimary)
+        Text(
+            text = value,
+            style = TextStyle(
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = QingLvColors.InkPrimary,
+                fontFeatureSettings = "tnum"
+            )
+        )
     }
 }

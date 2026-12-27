@@ -28,20 +28,33 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -68,7 +81,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.qinglv.health.data.MealType
 import com.qinglv.health.ui.theme.QingLvColors
+import java.time.LocalTime
 
 val LocalHapticsEnabled = staticCompositionLocalOf { true }
 
@@ -285,9 +300,12 @@ fun SoftInputField(
     label: String,
     placeholder: String = "",
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     isError: Boolean = false,
+    leadingIcon: ImageVector? = null,
+    showClearButton: Boolean = false,
     visualTransformation: VisualTransformation = VisualTransformation.None
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -316,38 +334,73 @@ fun SoftInputField(
                 modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
             )
         }
-        Box(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
                 .background(QingLvColors.InputSurface)
                 .border(1.5.dp, borderColor, RoundedCornerShape(16.dp))
-                .padding(horizontal = 14.dp, vertical = 13.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            if (value.isEmpty() && placeholder.isNotEmpty()) {
-                Text(
-                    text = placeholder,
-                    fontSize = 14.sp,
-                    color = QingLvColors.InkMuted.copy(alpha = 0.7f)
+            if (leadingIcon != null) {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    tint = if (focused) QingLvColors.VioletPrimary else QingLvColors.InkMuted,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (value.isEmpty() && placeholder.isNotEmpty()) {
+                    Text(
+                        text = placeholder,
+                        fontSize = 14.sp,
+                        color = QingLvColors.InkMuted.copy(alpha = 0.7f),
+                        maxLines = 1
+                    )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    enabled = enabled,
+                    singleLine = true,
+                    interactionSource = interactionSource,
+                    keyboardOptions = keyboardOptions,
+                    keyboardActions = keyboardActions,
+                    visualTransformation = visualTransformation,
+                    cursorBrush = SolidColor(QingLvColors.VioletPrimary),
+                    textStyle = TextStyle(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (enabled) QingLvColors.InkPrimary else QingLvColors.InkMuted,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                enabled = enabled,
-                singleLine = true,
-                interactionSource = interactionSource,
-                keyboardOptions = keyboardOptions,
-                visualTransformation = visualTransformation,
-                cursorBrush = SolidColor(QingLvColors.VioletPrimary),
-                textStyle = TextStyle(
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = if (enabled) QingLvColors.InkPrimary else QingLvColors.InkMuted,
-                    fontFeatureSettings = "tnum"
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
+            if (showClearButton && value.isNotEmpty() && enabled) {
+                Spacer(modifier = Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(QingLvColors.DividerLight)
+                        .bounceClickable(pressedScale = 0.85f) { onValueChange("") },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "清空",
+                        tint = QingLvColors.InkSecondary,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -368,7 +421,7 @@ fun SoftChip(
         label = "softChipBg"
     )
     val textColor by animateColorAsState(
-        targetValue = if (selected) Color.White else QingLvColors.InkSecondary,
+        targetValue = if (selected) QingLvColors.OnVioletPrimary else QingLvColors.InkSecondary,
         animationSpec = tween(200),
         label = "softChipText"
     )
@@ -385,7 +438,8 @@ fun SoftChip(
             text = label,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
-            color = textColor
+            color = textColor,
+            maxLines = 1
         )
     }
 }
@@ -508,6 +562,7 @@ fun QingLvDialog(
             borderColor = QingLvColors.CardHairline,
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
                 .padding(horizontal = 24.dp)
         ) {
             Column(
@@ -596,3 +651,188 @@ fun QingLvDialog(
         }
     }
 }
+
+/**
+ * Clean, gap-free animated capsule progress bar matching QingLv's soft design system.
+ */
+@Composable
+fun SoftProgressBar(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    height: Dp = 6.dp,
+    color: Color = QingLvColors.VioletPrimary,
+    trackColor: Color = QingLvColors.InputSurface
+) {
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessLow),
+        label = "softProgress"
+    )
+    val animatedColor by animateColorAsState(
+        targetValue = color,
+        animationSpec = tween(240),
+        label = "softProgressColor"
+    )
+    val shape = RoundedCornerShape(height / 2f)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(shape)
+            .background(trackColor)
+    ) {
+        if (animatedProgress > 0.005f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(animatedProgress)
+                    .height(height)
+                    .clip(shape)
+                    .background(animatedColor)
+            )
+        }
+    }
+}
+
+/**
+ * Compact elastic action pill / text action replacing raw Material TextButton.
+ */
+@Composable
+fun SoftTextAction(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    containerColor: Color = Color.Transparent,
+    contentColor: Color = QingLvColors.VioletPrimary,
+    fontSize: TextUnit = 13.sp,
+    horizontalPadding: Dp = 10.dp,
+    verticalPadding: Dp = 6.dp
+) {
+    val resolvedFg = if (enabled) contentColor else QingLvColors.InkMuted.copy(alpha = 0.6f)
+    val resolvedBg = if (enabled) containerColor else containerColor.copy(alpha = 0.5f)
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(resolvedBg)
+            .bounceClickable(enabled = enabled, pressedScale = 0.92f, onClick = onClick)
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            fontSize = fontSize,
+            fontWeight = FontWeight.SemiBold,
+            color = resolvedFg,
+            maxLines = 1
+        )
+    }
+}
+
+/**
+ * Elastic circular icon button with comfortable 40dp touch target replacing raw Material IconButton.
+ */
+@Composable
+fun SoftIconButton(
+    icon: ImageVector,
+    contentDescription: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    tint: Color = QingLvColors.InkSecondary,
+    containerColor: Color = Color.Transparent,
+    touchSize: Dp = 40.dp,
+    iconSize: Dp = 19.dp
+) {
+    Box(
+        modifier = modifier
+            .size(touchSize)
+            .clip(CircleShape)
+            .background(containerColor)
+            .bounceClickable(enabled = enabled, pressedScale = 0.86f, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (enabled) tint else QingLvColors.InkMuted.copy(alpha = 0.45f),
+            modifier = Modifier.size(iconSize)
+        )
+    }
+}
+
+/**
+ * Unified QingLv bottom sheet with subtle drag handle, keyboard avoidance, and navigation-bar safety.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun QingLvBottomSheet(
+    onDismissRequest: () -> Unit,
+    scrollable: Boolean = true,
+    contentHorizontalPadding: Dp = 24.dp,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = QingLvColors.SheetSurface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp, bottom = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(38.dp)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(QingLvColors.DividerLight)
+                )
+            }
+        }
+    ) {
+        if (scrollable) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = contentHorizontalPadding, vertical = 6.dp)
+                    .padding(bottom = 22.dp),
+                content = content
+            )
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .navigationBarsPadding(),
+                content = content
+            )
+        }
+    }
+}
+
+/**
+ * Dynamic bottom padding for main tab LazyColumns so content clears both the floating capsule
+ * tab bar and any 3-button or gesture navigation bar inset.
+ */
+@Composable
+fun mainTabBottomPadding(): Dp {
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    return 104.dp + navBottom
+}
+
+/**
+ * Suggests the most natural default meal type based on the current local hour.
+ */
+fun defaultMealTypeForNow(): MealType = when (LocalTime.now().hour) {
+    in 5..9 -> MealType.BREAKFAST
+    in 10..14 -> MealType.LUNCH
+    in 15..20 -> MealType.DINNER
+    else -> MealType.SNACK
+}
+

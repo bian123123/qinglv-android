@@ -17,23 +17,18 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -59,6 +54,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.qinglv.health.ui.components.LocalHapticsEnabled
 import dev.chrisbanes.haze.HazeState
@@ -79,15 +75,11 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -106,7 +98,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -114,7 +108,6 @@ import com.qinglv.health.data.AppUpdater
 import com.qinglv.health.data.BackupPreview
 import com.qinglv.health.data.EncryptedBackup
 import com.qinglv.health.widget.QingLvWidgetProvider
-import com.qinglv.health.data.MealType
 import com.qinglv.health.data.ThemeMode
 import com.qinglv.health.data.WeightConverter
 import com.qinglv.health.ui.GuidedPhase
@@ -136,6 +129,7 @@ import com.qinglv.health.ui.components.ProfileEditSheet
 import com.qinglv.health.ui.components.QuickAddHubSheet
 import com.qinglv.health.ui.components.RemindersSheet
 import com.qinglv.health.ui.components.bounceClickable
+import com.qinglv.health.ui.components.defaultMealTypeForNow
 import com.qinglv.health.ui.screens.DietScreen
 import com.qinglv.health.ui.screens.OnboardingScreen
 import com.qinglv.health.ui.screens.ProfileScreen
@@ -888,7 +882,7 @@ private fun QingLvMainContent(
             onDismiss = { activeSheet = ActiveSheet.None },
             onSelectWeight = { activeSheet = ActiveSheet.WeightEditor(null) },
             onSelectWorkout = { activeSheet = ActiveSheet.WorkoutEditor(null) },
-            onSelectFoodSearch = { activeSheet = ActiveSheet.FoodSearch(MealType.LUNCH) },
+            onSelectFoodSearch = { activeSheet = ActiveSheet.FoodSearch(defaultMealTypeForNow()) },
             onSelectDailyStatus = { activeSheet = ActiveSheet.DailyStatusEditor },
             onAddWaterCup = { viewModel.adjustWater(1) }
         )
@@ -977,32 +971,8 @@ private fun QingLvMainContent(
 
         is ActiveSheet.GoalsSettings -> GoalsSettingsSheet(
             currentGoals = uiState.goals,
-            updateState = uiState.updateState,
             onDismiss = { activeSheet = ActiveSheet.None },
-            onSave = viewModel::updateGoals,
-            onOpenReminders = { activeSheet = ActiveSheet.RemindersManager },
-            onExportBackup = {
-                activeSheet = ActiveSheet.None
-                showBackupChoice = true
-            },
-            onImportBackup = {
-                activeSheet = ActiveSheet.None
-                importLauncher.launch(arrayOf("application/json", "*/*"))
-            },
-            onOpenPrivacy = { activeSheet = ActiveSheet.None; showPrivacySettings = true },
-            onRecoverBackup = {
-                activeSheet = ActiveSheet.None
-                scope.launch {
-                    val json = viewModel.readPreRestoreBackupJson()
-                    if (json == null) showInfoSnackbar("暂无恢复前快照") else previewImport(json)
-                }
-            },
-            onCheckUpdate = {
-                viewModel.checkForUpdate(silent = false) { msg ->
-                    activeSheet = ActiveSheet.None
-                    showInfoSnackbar(msg)
-                }
-            }
+            onSave = viewModel::updateGoals
         )
 
         is ActiveSheet.None -> Unit
@@ -1033,10 +1003,19 @@ private fun FloatingCapsuleTabBar(
     val capsuleShape = RoundedCornerShape(30.dp)
     val pillShape = RoundedCornerShape(24.dp)
 
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val labelStyle = remember {
+        TextStyle(
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+
     // Continuous fractional position (0f .. tabCount - 1) locked directly to swipe & spring scroll
     val pagePosition = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
         .coerceIn(0f, (tabCount - 1).toFloat())
-    val expandExtra = 0.85f
+    val expandExtra = 0.92f
     val totalWeight = tabCount + expandExtra
 
     val inactiveIconColor = QingLvColors.InkPrimary.copy(alpha = if (isDark) 0.62f else 0.50f)
@@ -1079,8 +1058,9 @@ private fun FloatingCapsuleTabBar(
             val unitWidth = maxWidth / totalWeight
             val pillWidth = unitWidth * (1f + expandExtra)
             val pillOffsetX = unitWidth * pagePosition
+            val maxLabelWidthDp = (pillWidth - 34.dp).coerceAtLeast(24.dp)
 
-            // Unified continuous sliding Deep Plum pill (Option 2)
+            // Unified continuous sliding Deep Plum pill
             Box(
                 modifier = Modifier
                     .offset(x = pillOffsetX)
@@ -1119,6 +1099,11 @@ private fun FloatingCapsuleTabBar(
                     val iconScale = 1f + 0.06f * progress
                     val labelWidthFraction = ((progress - 0.14f) / 0.86f).coerceIn(0f, 1f)
                     val labelAlpha = ((progress - 0.28f) / 0.72f).coerceIn(0f, 1f)
+                    val measuredLabelDp = remember(tab.label, density.fontScale, maxLabelWidthDp) {
+                        val textWidthPx = textMeasurer.measure(tab.label, style = labelStyle).size.width
+                        val needed = with(density) { textWidthPx.toDp() } + 8.dp
+                        needed.coerceAtMost(maxLabelWidthDp)
+                    }
 
                     Box(
                         modifier = Modifier
@@ -1149,7 +1134,7 @@ private fun FloatingCapsuleTabBar(
                             if (labelWidthFraction > 0.01f) {
                                 Box(
                                     modifier = Modifier
-                                        .width(34.dp * labelWidthFraction)
+                                        .width(measuredLabelDp * labelWidthFraction)
                                         .graphicsLayer {
                                             alpha = labelAlpha
                                             translationX = (1f - labelAlpha) * 6.dp.toPx()
@@ -1158,8 +1143,7 @@ private fun FloatingCapsuleTabBar(
                                 ) {
                                     Text(
                                         text = tab.label,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                        style = labelStyle,
                                         color = activeTextColor,
                                         maxLines = 1,
                                         softWrap = false,
