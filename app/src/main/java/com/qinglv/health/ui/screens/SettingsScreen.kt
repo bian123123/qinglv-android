@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -69,7 +71,8 @@ fun SettingsScreen(
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onRecoverBackup: () -> Unit,
-    onCheckUpdate: () -> Unit
+    onCheckUpdate: () -> Unit,
+    listState: LazyListState = rememberLazyListState()
 ) {
     val context = LocalContext.current
     val goals = uiState.goals
@@ -77,6 +80,7 @@ fun SettingsScreen(
     val deepSeekKey = DeepSeekSettings.getApiKey(context).takeIf { deepSeekKeyVersion >= 0 }.orEmpty()
 
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .navigationBarsPadding(),

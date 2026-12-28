@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -68,6 +70,7 @@ import com.qinglv.health.ui.components.SoftIconButton
 import com.qinglv.health.ui.components.SoftProgressBar
 import com.qinglv.health.ui.components.SoftSecondaryButton
 import com.qinglv.health.ui.components.SoftTextAction
+import com.qinglv.health.ui.components.bounceClickable
 import com.qinglv.health.ui.theme.QingLvColors
 import kotlinx.coroutines.launch
 
@@ -85,7 +88,11 @@ private sealed interface Panel {
 }
 
 @Composable
-fun AiSettingsScreen(onBack: () -> Unit, onConfigChanged: (String) -> Unit) {
+fun AiSettingsScreen(
+    onBack: () -> Unit,
+    onConfigChanged: (String) -> Unit,
+    listState: LazyListState = rememberLazyListState()
+) {
     val context = LocalContext.current
     var config by remember { mutableStateOf(AiAssistantStore.load(context)) }
     var usage by remember { mutableIntStateOf(AiAssistantStore.getTodayUsageCount(context)) }
@@ -108,20 +115,31 @@ fun AiSettingsScreen(onBack: () -> Unit, onConfigChanged: (String) -> Unit) {
 
     Column(Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = 20.dp)) {
         Row(
-            Modifier.fillMaxWidth().padding(vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            Modifier.fillMaxWidth().padding(top = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            SoftIconButton(
-                Icons.AutoMirrored.Rounded.ArrowBack, "返回", onBack,
-                containerColor = QingLvColors.CardSurface, tint = QingLvColors.InkPrimary,
-                touchSize = 46.dp, iconSize = 22.dp
-            )
+            CleanCard(
+                cornerRadius = 16.dp,
+                modifier = Modifier
+                    .size(42.dp)
+                    .bounceClickable(pressedScale = 0.90f, onClick = onBack)
+            ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "返回",
+                        tint = QingLvColors.InkPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(14.dp))
             Text("AI 辅助设置", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = QingLvColors.InkPrimary)
         }
         LazyColumn(
+            state = listState,
             verticalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(top = 6.dp, bottom = 30.dp)
+            contentPadding = PaddingValues(top = 16.dp, bottom = 36.dp)
         ) {
             item {
                 ModelOverview(

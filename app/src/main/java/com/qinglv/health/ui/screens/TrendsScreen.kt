@@ -1,6 +1,8 @@
 package com.qinglv.health.ui.screens
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -24,7 +26,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -32,6 +36,7 @@ import androidx.compose.material.icons.rounded.MonitorWeight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -47,7 +52,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -63,7 +70,10 @@ import com.qinglv.health.data.WeightUnit
 import com.qinglv.health.data.WeeklyDaySummary
 import com.qinglv.health.ui.HealthUiState
 import com.qinglv.health.ui.components.CleanCard
+import com.qinglv.health.ui.components.AnimatedCounterText
+import com.qinglv.health.ui.components.AnimatedNumberText
 import com.qinglv.health.ui.components.BodyHistoryCard
+import com.qinglv.health.ui.components.SoftSegmentedControl
 import com.qinglv.health.ui.components.WeeklyCoverageCard
 import com.qinglv.health.ui.components.WeightProgressCard
 import com.qinglv.health.ui.components.bounceClickable
@@ -73,13 +83,15 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 fun TrendsScreen(
     uiState: HealthUiState,
     onAddWeight: () -> Unit,
     onEditWeight: (WeightEntry) -> Unit,
-    onDeleteWeight: (WeightEntry) -> Unit
+    onDeleteWeight: (WeightEntry) -> Unit,
+    listState: LazyListState = rememberLazyListState()
 ) {
     var selectedRange by remember { mutableStateOf(TrendRange.DAYS_30) }
     var weeklyChartMode by remember { mutableIntStateOf(0) } // 0 = 热量摄入, 1 = 运动分钟
@@ -120,6 +132,7 @@ fun TrendsScreen(
     }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = mainTabBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -206,15 +219,24 @@ fun TrendsScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            text = latestWeightKg?.let { WeightConverter.formatValue(it, unit) } ?: "--",
-                            style = TextStyle(
+                        if (latestWeightKg != null) {
+                            AnimatedNumberText(
+                                value = WeightConverter.kgToDisplay(latestWeightKg, unit),
                                 fontSize = 42.sp,
-                                fontWeight = FontWeight.Bold,
                                 color = Color.White,
-                                fontFeatureSettings = "tnum"
+                                format = { String.format(Locale.US, "%.1f", it) }
                             )
-                        )
+                        } else {
+                            Text(
+                                text = "--",
+                                style = TextStyle(
+                                    fontSize = 42.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    fontFeatureSettings = "tnum"
+                                )
+                            )
+                        }
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = unit.symbol,
@@ -343,25 +365,14 @@ fun TrendsScreen(
                             fontWeight = FontWeight.Bold,
                             color = QingLvColors.InkPrimary
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("热量" to 0, "运动" to 1).forEach { (label, idx) ->
-                                val active = weeklyChartMode == idx
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (active) QingLvColors.VioletPrimary else QingLvColors.InputSurface)
-                                        .bounceClickable(pressedScale = 0.92f) { weeklyChartMode = idx }
-                                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                                ) {
-                                    Text(
-                                        text = label,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (active) QingLvColors.OnVioletPrimary else QingLvColors.InkMuted
-                                    )
-                                }
-                            }
-                        }
+                        SoftSegmentedControl(
+                            labels = listOf("热量", "运动"),
+                            selectedIndex = weeklyChartMode,
+                            onSelect = { weeklyChartMode = it },
+                            modifier = Modifier.width(112.dp),
+                            height = 32.dp,
+                            fontSize = 11.sp
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
@@ -418,38 +429,29 @@ fun TrendsScreen(
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = "${uiState.totalLoggedDays}",
-                            style = TextStyle(
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = QingLvColors.InkPrimary,
-                                fontFeatureSettings = "tnum"
-                            )
+                        AnimatedNumberText(
+                            value = uiState.totalLoggedDays.toFloat(),
+                            fontSize = 24.sp,
+                            color = QingLvColors.InkPrimary,
+                            format = { it.roundToInt().toString() }
                         )
                         Text("累计打卡天数", fontSize = 12.sp, color = QingLvColors.InkMuted)
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = "$totalMinutes",
-                            style = TextStyle(
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = QingLvColors.InkPrimary,
-                                fontFeatureSettings = "tnum"
-                            )
+                        AnimatedNumberText(
+                            value = totalMinutes.toFloat(),
+                            fontSize = 24.sp,
+                            color = QingLvColors.InkPrimary,
+                            format = { it.roundToInt().toString() }
                         )
                         Text("累计运动分钟", fontSize = 12.sp, color = QingLvColors.InkMuted)
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = "$totalBurned",
-                            style = TextStyle(
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = QingLvColors.InkPrimary,
-                                fontFeatureSettings = "tnum"
-                            )
+                        AnimatedNumberText(
+                            value = totalBurned.toFloat(),
+                            fontSize = 24.sp,
+                            color = QingLvColors.InkPrimary,
+                            format = { it.roundToInt().toString() }
                         )
                         Text("累计消耗千卡", fontSize = 12.sp, color = QingLvColors.InkMuted)
                     }
@@ -514,14 +516,11 @@ fun TrendsScreen(
 @Composable
 private fun WeeklyMiniStat(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
+        AnimatedCounterText(
             text = value,
-            style = TextStyle(
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = QingLvColors.InkPrimary,
-                fontFeatureSettings = "tnum"
-            )
+            fontSize = 16.sp,
+            color = QingLvColors.InkPrimary,
+            fontWeight = FontWeight.Bold
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(text = label, fontSize = 11.sp, color = QingLvColors.InkMuted)
@@ -571,6 +570,16 @@ private fun InteractiveWeightTrendChart(
     val midW = (minW + maxW) / 2f
     val span = (maxW - minW).coerceAtLeast(1f)
     val targetInViewport = targetDisplay.isFinite() && targetDisplay in minW..maxW
+    val drawProgress = remember { Animatable(0f) }
+    LaunchedEffect(entries, start, end, unit, targetWeightKg) {
+        drawProgress.snapTo(0f)
+        drawProgress.animateTo(1f, tween(580, easing = FastOutSlowInEasing))
+    }
+    val scrubFocus by animateFloatAsState(
+        targetValue = if (scrubbedIndex != null) 1f else 0f,
+        animationSpec = tween(140),
+        label = "weightChartScrubFocus"
+    )
 
     val dividerColor = QingLvColors.DividerLight
     val lineColor = QingLvColors.VioletPrimary
@@ -594,22 +603,17 @@ private fun InteractiveWeightTrendChart(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column {
-                Text(
+                AnimatedCounterText(
                     text = "${resolvedEntry.date} · ${WeightConverter.formatWithUnit(resolvedEntry.kg, unit)}",
-                    style = TextStyle(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = lineColor,
-                        fontFeatureSettings = "tnum"
-                    )
+                    fontSize = 12.sp,
+                    color = lineColor,
+                    fontWeight = FontWeight.SemiBold
                 )
-                Text(
+                AnimatedCounterText(
                     text = focusedMean?.let { "均值 ${WeightConverter.formatWithUnit(it.kg, unit)} · ${it.count}/7 天" } ?: "暂无均值",
-                    style = TextStyle(
-                        fontSize = 11.sp,
-                        color = meanColor,
-                        fontFeatureSettings = "tnum"
-                    )
+                    fontSize = 11.sp,
+                    color = meanColor,
+                    fontWeight = FontWeight.Normal
                 )
             }
             Text(
@@ -701,46 +705,85 @@ private fun InteractiveWeightTrendChart(
                     val padH = 12.dp.toPx()
                     val chartW = (size.width - padH * 2).coerceAtLeast(1f)
                     val chartH = (size.height - padTop - padBottom).coerceAtLeast(1f)
+                    val progress = drawProgress.value
                     fun pos(index: Int, value: Float): Offset =
                         Offset(padH + chartW * fractions[index], padTop + chartH * (1f - (value - minW) / span))
                     repeat(3) { i ->
                         val y = padTop + chartH * i / 2f
                         drawLine(dividerColor, Offset(padH, y), Offset(padH + chartW, y), strokeWidth = 1.dp.toPx())
                     }
-                    if (targetInViewport) {
-                        val targetY = padTop + chartH * (1f - (targetDisplay - minW) / span)
-                        drawLine(targetColor.copy(alpha = 0.55f), Offset(padH, targetY),
-                            Offset(padH + chartW, targetY), strokeWidth = 1.5.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f))
-                    }
                     val points = values.mapIndexed { idx, value -> pos(idx, value) }
-                    points.zipWithNext().forEachIndexed { idx, (first, last) ->
-                        val gap = ChronoUnit.DAYS.between(entries[idx].date, entries[idx + 1].date)
-                        drawLine(lineColor, first, last, strokeWidth = 2.6.dp.toPx(), cap = StrokeCap.Round,
-                            pathEffect = if (gap > 1) PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()), 0f) else null)
-                    }
-                    for (i in 0 until meanValues.lastIndex) {
-                        val v1 = meanValues[i] ?: continue
-                        val v2 = meanValues[i + 1] ?: continue
-                        // Do not bridge periods whose trailing calendar windows don't overlap.
-                        if (ChronoUnit.DAYS.between(entries[i].date, entries[i + 1].date) <= 6) {
-                            drawLine(meanColor, pos(i, v1), pos(i + 1, v2), strokeWidth = 2.dp.toPx(),
-                                cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(), 4.dp.toPx()), 0f))
+                    clipRect(right = padH + chartW * progress + 0.5f) {
+                        if (targetInViewport) {
+                            val targetY = padTop + chartH * (1f - (targetDisplay - minW) / span)
+                            drawLine(targetColor.copy(alpha = 0.55f), Offset(padH, targetY),
+                                Offset(padH + chartW, targetY), strokeWidth = 1.5.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f))
                         }
-                    }
-                    meanValues.forEachIndexed { idx, value ->
-                        if (value != null) drawCircle(meanColor, 2.dp.toPx(), pos(idx, value))
+                        // Soft area fill is drawn only for adjacent recorded days, preserving gap semantics.
+                        var runStart = 0
+                        for (i in 1..points.size) {
+                            val broken = i == points.size ||
+                                ChronoUnit.DAYS.between(entries[i - 1].date, entries[i].date) > 1
+                            if (broken) {
+                                val runEnd = i - 1
+                                if (runEnd > runStart) {
+                                    val area = Path().apply {
+                                        moveTo(points[runStart].x, points[runStart].y)
+                                        for (j in runStart + 1..runEnd) lineTo(points[j].x, points[j].y)
+                                        lineTo(points[runEnd].x, padTop + chartH)
+                                        lineTo(points[runStart].x, padTop + chartH)
+                                        close()
+                                    }
+                                    drawPath(
+                                        area,
+                                        Brush.verticalGradient(
+                                            colors = listOf(
+                                                lineColor.copy(alpha = 0.18f * progress),
+                                                lineColor.copy(alpha = 0f)
+                                            ),
+                                            startY = padTop,
+                                            endY = padTop + chartH
+                                        )
+                                    )
+                                }
+                                runStart = i
+                            }
+                        }
+                        points.zipWithNext().forEachIndexed { idx, (first, last) ->
+                            val gap = ChronoUnit.DAYS.between(entries[idx].date, entries[idx + 1].date)
+                            drawLine(lineColor, first, last, strokeWidth = 2.6.dp.toPx(), cap = StrokeCap.Round,
+                                pathEffect = if (gap > 1) PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()), 0f) else null)
+                        }
+                        for (i in 0 until meanValues.lastIndex) {
+                            val v1 = meanValues[i] ?: continue
+                            val v2 = meanValues[i + 1] ?: continue
+                            // Do not bridge periods whose trailing calendar windows don't overlap.
+                            if (ChronoUnit.DAYS.between(entries[i].date, entries[i + 1].date) <= 6) {
+                                drawLine(meanColor, pos(i, v1), pos(i + 1, v2), strokeWidth = 2.dp.toPx(),
+                                    cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(), 4.dp.toPx()), 0f))
+                            }
+                        }
+                        meanValues.forEachIndexed { idx, value ->
+                            if (value != null) {
+                                val reveal = (progress * (points.size + 1f) - idx).coerceIn(0f, 1f)
+                                drawCircle(meanColor, 2.dp.toPx() * reveal, pos(idx, value))
+                            }
+                        }
+                        points.forEachIndexed { idx, pt ->
+                            val highlighted = idx == (scrubbedIndex ?: points.lastIndex)
+                            val reveal = (progress * (points.size + 1f) - idx).coerceIn(0f, 1f)
+                            val grow = if (highlighted) scrubFocus * 0.8.dp.toPx() else 0f
+                            drawCircle(pointBackdrop, (if (highlighted) 6.dp.toPx() else 3.5.dp.toPx()) * reveal + grow, pt)
+                            drawCircle(if (highlighted) activeNodeColor else lineColor,
+                                (if (highlighted) 4.dp.toPx() else 2.3.dp.toPx()) * reveal * (1f + scrubFocus * 0.08f), pt)
+                        }
                     }
                     scrubbedIndex?.let { idx ->
                         val pt = points.getOrNull(idx)
-                        if (pt != null) drawLine(lineColor.copy(alpha = 0.4f), Offset(pt.x, padTop),
+                        if (pt != null) drawLine(lineColor.copy(alpha = 0.4f * scrubFocus), Offset(pt.x, padTop),
                             Offset(pt.x, padTop + chartH), strokeWidth = 1.dp.toPx(),
                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f))
-                    }
-                    points.forEachIndexed { idx, pt ->
-                        val highlighted = idx == (scrubbedIndex ?: points.lastIndex)
-                        drawCircle(pointBackdrop, if (highlighted) 6.dp.toPx() else 3.5.dp.toPx(), pt)
-                        drawCircle(if (highlighted) activeNodeColor else lineColor, if (highlighted) 4.dp.toPx() else 2.3.dp.toPx(), pt)
                     }
                 }
             }
@@ -779,7 +822,11 @@ private fun WeeklyBarChart(
     val values = summaries.map { if (isExerciseMode) it.exerciseMinutes else it.caloriesIn }
     val maxVal = maxOf(values.maxOrNull() ?: 0, targetValue, 1).toFloat()
     val unitLabel = if (isExerciseMode) "分钟" else "kcal"
-    val barColor = if (isExerciseMode) QingLvColors.MintInk else QingLvColors.VioletPrimary
+    val barColor by animateColorAsState(
+        targetValue = if (isExerciseMode) QingLvColors.MintInk else QingLvColors.VioletPrimary,
+        animationSpec = tween(240),
+        label = "weeklyBarColor"
+    )
     val trackColor = QingLvColors.InputSurface
     val guideColor = QingLvColors.DividerLight
 

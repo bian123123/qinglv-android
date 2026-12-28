@@ -39,7 +39,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -128,10 +130,12 @@ fun TodayScreen(
     onEditWorkout: (WorkoutEntry) -> Unit,
     onDeleteWorkout: (WorkoutEntry) -> Unit,
     onEditMeal: (MealEntry) -> Unit,
-    onDeleteMeal: (MealEntry) -> Unit
+    onDeleteMeal: (MealEntry) -> Unit,
+    listState: LazyListState = rememberLazyListState()
 ) {
     val timeline = remember(uiState.dayWeights, uiState.dayWorkouts, uiState.dayMeals) { uiState.timeline() }
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = mainTabBottomPadding())
     ) {

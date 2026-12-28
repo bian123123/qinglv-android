@@ -36,12 +36,16 @@ import com.qinglv.health.data.WeightConverter
 import com.qinglv.health.data.WeightUnit
 import com.qinglv.health.ui.HealthUiState
 import com.qinglv.health.ui.components.CleanCard
+import com.qinglv.health.ui.components.AnimatedCounterText
+import com.qinglv.health.ui.components.AnimatedNumberText
 import com.qinglv.health.ui.components.SoftProgressBar
 import com.qinglv.health.ui.components.bounceClickable
 import com.qinglv.health.ui.components.dietRecordDateLabel
 import com.qinglv.health.ui.theme.QingLvColors
 import java.time.LocalDate
+import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -118,11 +122,22 @@ private fun WeightReading(state: HealthUiState, weight: WeightOverview, onOpenGo
     Column {
         Text(label, fontSize = 13.sp, lineHeight = 18.sp, color = muted)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                kg?.let { WeightConverter.formatValue(it, unit) } ?: "—",
-                fontSize = 38.sp, lineHeight = 46.sp, fontWeight = FontWeight.Bold,
-                color = Color.White, modifier = Modifier.alignByBaseline()
-            )
+            if (kg != null) {
+                AnimatedNumberText(
+                    value = WeightConverter.kgToDisplay(kg, unit),
+                    fontSize = 38.sp,
+                    lineHeight = 46.sp,
+                    color = Color.White,
+                    modifier = Modifier.alignByBaseline(),
+                    format = { String.format(Locale.US, "%.1f", it) }
+                )
+            } else {
+                Text(
+                    "—",
+                    fontSize = 38.sp, lineHeight = 46.sp, fontWeight = FontWeight.Bold,
+                    color = Color.White, modifier = Modifier.alignByBaseline()
+                )
+            }
             Spacer(Modifier.width(5.dp))
             Text(unit.symbol, color = muted, fontSize = 15.sp, modifier = Modifier.alignByBaseline())
         }
@@ -224,7 +239,14 @@ private fun GoalProgress(label: String, value: Int, target: Int, unit: String, c
     Column {
         Text(label, fontSize = 12.sp, lineHeight = 16.sp, color = QingLvColors.HeroSubtext)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("$value", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.alignByBaseline())
+            AnimatedNumberText(
+                value = value.toFloat(),
+                fontSize = 19.sp,
+                lineHeight = 24.sp,
+                color = Color.White,
+                modifier = Modifier.alignByBaseline(),
+                format = { it.roundToInt().toString() }
+            )
             Text(" / $target $unit", fontSize = 12.sp, color = QingLvColors.HeroSubtext, modifier = Modifier.alignByBaseline())
         }
         Spacer(Modifier.height(6.dp))
@@ -289,7 +311,12 @@ private fun QuickRecord(
             }
             Spacer(Modifier.height(7.dp))
             Text(label, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, color = QingLvColors.InkPrimary)
-            Text(value, fontSize = 12.sp, lineHeight = 18.sp, color = QingLvColors.InkMuted, textAlign = TextAlign.Center)
+            AnimatedCounterText(
+                text = value,
+                fontSize = 12.sp,
+                color = QingLvColors.InkMuted,
+                fontWeight = FontWeight.Normal
+            )
         }
     }
 }

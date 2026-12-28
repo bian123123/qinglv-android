@@ -5,34 +5,8 @@ import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.qinglv.health.BuildConfig
-import com.qinglv.health.data.AppUpdateInfo
-import com.qinglv.health.data.AppUpdater
-import com.qinglv.health.data.BodyMetrics
-import com.qinglv.health.data.DailyStatus
-import com.qinglv.health.data.FavoriteFood
-import com.qinglv.health.data.GuidedExercise
-import com.qinglv.health.data.HealthPresets
-import com.qinglv.health.data.HealthRepository
-import com.qinglv.health.data.MealEntry
-import com.qinglv.health.data.MealCombo
+import com.qinglv.health.data.*
 import com.qinglv.health.widget.QingLvWidgetProvider
-import com.qinglv.health.data.MealType
-import com.qinglv.health.data.PresetWorkout
-import com.qinglv.health.data.ReminderItem
-import com.qinglv.health.data.ReminderManager
-import com.qinglv.health.data.ThemeMode
-import com.qinglv.health.data.UpdateState
-import com.qinglv.health.data.UserGoals
-import com.qinglv.health.data.WeightEntry
-import com.qinglv.health.data.WeightUnit
-import com.qinglv.health.data.WeeklyDaySummary
-import com.qinglv.health.data.WorkoutCategory
-import com.qinglv.health.data.WorkoutEntry
-import com.qinglv.health.data.WorkoutPlan
-import com.qinglv.health.data.WorkoutPlanCodec
-import com.qinglv.health.data.WorkoutRuntime
-import com.qinglv.health.data.WorkoutTimerMode
-import com.qinglv.health.data.WorkoutTimerService
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.Dispatchers
 import java.util.concurrent.atomic.AtomicReference
@@ -63,6 +37,7 @@ data class GuidedSessionState(
     val currentIndex: Int = 0,
     val phase: GuidedPhase = GuidedPhase.WORK,
     val remainingSeconds: Int = 0,
+    val remainingMillis: Long = remainingSeconds * 1000L,
     val phaseTotalSeconds: Int = 1,
     val elapsedWorkSeconds: Int = 0
 ) {
@@ -103,6 +78,7 @@ data class HealthUiState(
     val guidedExercises: List<GuidedExercise> = HealthPresets.guidedExercises,
     val guidedSession: GuidedSessionState = GuidedSessionState(),
     val workoutPlans: List<WorkoutPlan> = emptyList(),
+    val activeWorkoutPlanId: String? = null,
     val workoutEvent: Pair<Long, String>? = null,
     // In-app update state
     val updateState: UpdateState = UpdateState.Idle
@@ -158,6 +134,19 @@ data class HealthUiState(
             if (picked.isEmpty()) return 0
             val totalSec = picked.sumOf { it.workSeconds + it.restSeconds } - picked.last().restSeconds
             return ((totalSec + 59) / 60).coerceAtLeast(1)
+        }
+
+    val activeWorkoutPlan: WorkoutPlan?
+        get() = activeWorkoutPlanId?.let { id -> workoutPlans.firstOrNull { it.id == id } }
+
+    val isActivePlanModified: Boolean
+        get() {
+            val plan = activeWorkoutPlan ?: return false
+            val current = guidedExercises.filter { it.selected }
+            if (current.size != plan.exercises.size) return true
+            return current.zip(plan.exercises).any { (a, b) ->
+                a.id != b.id || a.workSeconds != b.workSeconds || a.restSeconds != b.restSeconds
+            }
         }
 
     val anyTimerRunning: Boolean
@@ -217,7 +206,7 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
     init {
         refresh(_uiState.value.selectedDate, 0)
         observeWorkoutRuntime()
-        reloadWorkoutPlans()
+        reloadWorkoutPlansAndDraft()
         if (workoutRuntime.state.value != null) WorkoutTimerService.ensureStarted(application)
         workoutRuntime.retryPending()
         viewModelScope.launch(dataDispatcher) {
@@ -559,6 +548,7 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
                                 currentIndex = state.index,
                                 phase = if (state.isRest) GuidedPhase.REST else GuidedPhase.WORK,
                                 remainingSeconds = state.remainingSeconds,
+                                remainingMillis = state.phaseRemainingMs,
                                 phaseTotalSeconds = state.phaseLengthSeconds,
                                 elapsedWorkSeconds = (state.activeMs / 1000L).toInt()
                             )
@@ -613,6 +603,7 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
                 if (ex.id == id) ex.copy(selected = !ex.selected) else ex
             })
         }
+        persistGuidedDraft()
     }
 
     fun adjustGuidedExerciseDurations(id: String, workSeconds: Int, restSeconds: Int) {
@@ -622,6 +613,40 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
                 if (ex.id == id) ex.copy(workSeconds = workSeconds.coerceIn(15, 180),
                     restSeconds = restSeconds.coerceIn(5, 60)) else ex
             })
+        }
+        persistGuidedDraft()
+    }
+
+    fun setAllGuidedSelected(selected: Boolean, targetIds: Set<String>? = null) {
+        if (workoutRuntime.state.value?.mode == WorkoutTimerMode.GUIDED) return
+        _uiState.update { state ->
+            state.copy(guidedExercises = state.guidedExercises.map { ex ->
+                if (targetIds == null || ex.id in targetIds) ex.copy(selected = selected) else ex
+            })
+        }
+        persistGuidedDraft()
+    }
+
+    fun applyGuidedDurationToSelected(workSeconds: Int, restSeconds: Int, targetId: String? = null) {
+        if (workoutRuntime.state.value?.mode == WorkoutTimerMode.GUIDED) return
+        val clampedWork = workSeconds.coerceIn(15, 180)
+        val clampedRest = restSeconds.coerceIn(5, 60)
+        _uiState.update { state ->
+            state.copy(guidedExercises = state.guidedExercises.map { ex ->
+                if (ex.selected || ex.id == targetId) {
+                    ex.copy(workSeconds = clampedWork, restSeconds = clampedRest)
+                } else ex
+            })
+        }
+        persistGuidedDraft()
+    }
+
+    private fun persistGuidedDraft() {
+        val snap = _uiState.value
+        val exercises = snap.guidedExercises
+        val planId = snap.activeWorkoutPlanId
+        viewModelScope.launch(dataDispatcher) {
+            repository.saveGuidedDraft(exercises, planId)
         }
     }
 
@@ -650,25 +675,59 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
 
     // --- Saved workout plans ---
 
-    fun reloadWorkoutPlans() {
+    private fun reloadWorkoutPlansAndDraft() {
         viewModelScope.launch(dataDispatcher) {
             val plans = repository.getWorkoutPlansJson()?.let { runCatching { WorkoutPlanCodec.decode(it) }.getOrNull() }.orEmpty()
-            _uiState.update { it.copy(workoutPlans = plans) }
+            val draft = repository.getGuidedDraft()
+            val restoredExercises = if (draft != null) {
+                val presetMap = HealthPresets.guidedExercises.associateBy { it.id }
+                val draftIds = draft.exercises.mapTo(HashSet()) { it.id }
+                draft.exercises.mapNotNull { saved ->
+                    presetMap[saved.id]?.copy(
+                        workSeconds = saved.workSeconds.coerceIn(15, 180),
+                        restSeconds = saved.restSeconds.coerceIn(5, 60),
+                        selected = saved.selected
+                    )
+                } + HealthPresets.guidedExercises.filterNot { it.id in draftIds }
+            } else null
+            val validPlanId = draft?.activePlanId?.takeIf { id -> plans.any { it.id == id } }
+            _uiState.update { state ->
+                state.copy(
+                    workoutPlans = plans,
+                    guidedExercises = restoredExercises ?: state.guidedExercises,
+                    activeWorkoutPlanId = validPlanId
+                )
+            }
         }
     }
 
-    fun saveWorkoutPlan(name: String) {
+    fun reloadWorkoutPlans() {
+        viewModelScope.launch(dataDispatcher) {
+            val plans = repository.getWorkoutPlansJson()?.let { runCatching { WorkoutPlanCodec.decode(it) }.getOrNull() }.orEmpty()
+            _uiState.update { state ->
+                val validPlanId = state.activeWorkoutPlanId?.takeIf { id -> plans.any { it.id == id } }
+                state.copy(workoutPlans = plans, activeWorkoutPlanId = validPlanId)
+            }
+        }
+    }
+
+    fun saveWorkoutPlan(name: String, updatePlanId: String? = null) {
         val trimmed = name.trim().take(80)
         val exercises = _uiState.value.guidedExercises.filter { it.selected }
         if (trimmed.isBlank() || exercises.isEmpty() || workoutRuntime.state.value != null) return
         viewModelScope.launch(dataDispatcher) {
             val plans = repository.getWorkoutPlansJson()?.let { runCatching { WorkoutPlanCodec.decode(it) }.getOrNull() }.orEmpty()
-            val existing = plans.firstOrNull { it.name == trimmed }
+            val existing = if (updatePlanId != null) {
+                plans.firstOrNull { it.id == updatePlanId }
+            } else {
+                plans.firstOrNull { it.name == trimmed }
+            }
             val newPlan = if (existing == null) WorkoutPlan(name = trimmed, exercises = exercises)
-                else existing.copy(exercises = exercises)
+                else existing.copy(name = trimmed, exercises = exercises)
             val next = plans.filterNot { it.id == newPlan.id } + newPlan
             if (next.size <= 50 && repository.saveWorkoutPlansJson(WorkoutPlanCodec.encode(next))) {
-                _uiState.update { it.copy(workoutPlans = next) }
+                repository.saveGuidedDraft(_uiState.value.guidedExercises, newPlan.id)
+                _uiState.update { it.copy(workoutPlans = next, activeWorkoutPlanId = newPlan.id) }
             }
         }
     }
@@ -679,7 +738,35 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
             val planIds = plan.exercises.map { it.id }.toSet()
             val merged = plan.exercises.map { it.copy(selected = true) } +
                 HealthPresets.guidedExercises.filterNot { it.id in planIds }.map { it.copy(selected = false) }
-            state.copy(guidedExercises = merged)
+            state.copy(guidedExercises = merged, activeWorkoutPlanId = plan.id)
+        }
+        persistGuidedDraft()
+    }
+
+    fun applyAiGuidedPlan(
+        items: List<com.qinglv.health.data.AiGuidedExerciseItem>,
+        savePlanName: String? = null
+    ) {
+        if (workoutRuntime.state.value != null || items.isEmpty()) return
+        val presetById = HealthPresets.guidedExercises.associateBy { it.id }
+        val selectedList = items.mapNotNull { item ->
+            presetById[item.id]?.copy(
+                workSeconds = item.workSeconds.coerceIn(15, 180),
+                restSeconds = item.restSeconds.coerceIn(5, 60),
+                selected = true
+            )
+        }
+        if (selectedList.isEmpty()) return
+        val selectedIds = selectedList.mapTo(HashSet()) { it.id }
+        val merged = selectedList +
+            HealthPresets.guidedExercises.filterNot { it.id in selectedIds }.map { it.copy(selected = false) }
+        _uiState.update { state ->
+            state.copy(guidedExercises = merged, activeWorkoutPlanId = null)
+        }
+        if (!savePlanName.isNullOrBlank()) {
+            saveWorkoutPlan(savePlanName, null)
+        } else {
+            persistGuidedDraft()
         }
     }
 
@@ -688,7 +775,16 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
             val plans = repository.getWorkoutPlansJson()?.let { runCatching { WorkoutPlanCodec.decode(it) }.getOrNull() }.orEmpty()
             val next = plans.filterNot { it.id == id }
             if (repository.saveWorkoutPlansJson(WorkoutPlanCodec.encode(next))) {
-                _uiState.update { it.copy(workoutPlans = next) }
+                val clearedActive = _uiState.value.activeWorkoutPlanId == id
+                if (clearedActive) {
+                    repository.saveGuidedDraft(_uiState.value.guidedExercises, null)
+                }
+                _uiState.update { state ->
+                    state.copy(
+                        workoutPlans = next,
+                        activeWorkoutPlanId = if (clearedActive) null else state.activeWorkoutPlanId
+                    )
+                }
             }
         }
     }

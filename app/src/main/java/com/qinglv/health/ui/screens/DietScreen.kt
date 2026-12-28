@@ -1,8 +1,18 @@
 package com.qinglv.health.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -27,11 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.qinglv.health.data.ComboFood
-import com.qinglv.health.data.HealthRepository
-import com.qinglv.health.data.MealCombo
-import com.qinglv.health.data.MealEntry
-import com.qinglv.health.data.MealType
+import com.qinglv.health.data.*
 import com.qinglv.health.ui.HealthUiState
 import com.qinglv.health.ui.components.CleanCard
 import com.qinglv.health.ui.components.MealComboCard
@@ -64,7 +70,8 @@ fun DietScreen(
     onEditMeal: (MealEntry) -> Unit,
     onDeleteMeal: (MealEntry) -> Unit,
     onAdjustWater: (Int) -> Unit,
-    onAddMealCombo: (MealCombo) -> Unit
+    onAddMealCombo: (MealCombo) -> Unit,
+    listState: LazyListState = rememberLazyListState()
 ) {
     val context = LocalContext.current.applicationContext
     val repository = remember(context) { HealthRepository(context) }
@@ -98,28 +105,50 @@ fun DietScreen(
     }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = mainTabBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(13.dp)
     ) {
         item { DiaryHeader(date, onSelectDate, onCalendar = { showCalendar = true }) }
-        item { DietSummary(uiState) }
         item {
-            RecordActions(
-                onSearch = { onOpenFoodSearch(suggestedMeal()) },
-                onAi = { onOpenAiEstimate(suggestedMeal()) },
-                onManual = { onAddCustomMeal(suggestedMeal()) },
-                onSaved = { entryMeal = suggestedMeal() }
-            )
-        }
-        item { WaterTracker(uiState.dayWaterCups, uiState.goals.dailyWaterCupsTarget, onAdjustWater) }
-        item {
-            key(date) {
-                MealJournal(
-                    meals = uiState.dayMeals, totalCalories = uiState.totalCaloriesIn,
-                    canSave = !busyCombos, onAdd = { entryMeal = it },
-                    onEdit = onEditMeal, onDelete = onDeleteMeal, onSave = ::saveCombo
-                )
+            AnimatedContent(
+                targetState = uiState,
+                contentKey = { it.selectedDate },
+                transitionSpec = {
+                    val forward = targetState.selectedDate.isAfter(initialState.selectedDate)
+                    (fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                        slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) {
+                            if (forward) it / 4 else -it / 4
+                        })
+                        .togetherWith(
+                            fadeOut(tween(160, easing = FastOutSlowInEasing)) +
+                                slideOutHorizontally(tween(180, easing = FastOutSlowInEasing)) {
+                                    if (forward) -it / 6 else it / 6
+                                }
+                        )
+                },
+                label = "dietDayTransition"
+            ) { dayState ->
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(13.dp)
+                ) {
+                    DietSummary(dayState)
+                    val suggested = if (dayState.isTodaySelected) defaultMealTypeForNow() else MealType.BREAKFAST
+                    RecordActions(
+                        onSearch = { onOpenFoodSearch(suggested) },
+                        onAi = { onOpenAiEstimate(suggested) },
+                        onManual = { onAddCustomMeal(suggested) },
+                        onSaved = { entryMeal = suggested }
+                    )
+                    WaterTracker(dayState.dayWaterCups, dayState.goals.dailyWaterCupsTarget, onAdjustWater)
+                    MealJournal(
+                        meals = dayState.dayMeals, totalCalories = dayState.totalCaloriesIn,
+                        canSave = !busyCombos, onAdd = { entryMeal = it },
+                        onEdit = onEditMeal, onDelete = onDeleteMeal, onSave = ::saveCombo
+                    )
+                }
             }
         }
     }
@@ -338,36 +367,54 @@ private fun SavedMeals(
         onSelect = { tab = it }, modifier = Modifier.fillMaxWidth(), height = 44.dp, fontSize = 13.sp
     )
     Spacer(Modifier.height(12.dp))
-    val foods = when (tab) {
-        0 -> state.recentMeals.map { ComboFood.fromMeal(it) to "" }
-        1 -> state.favoriteFoods.map {
-            ComboFood(it.name, it.calories, it.proteinG, it.carbsG, it.fatG) to it.servingDesc
+    AnimatedContent(
+        targetState = tab,
+        transitionSpec = {
+            val forward = targetState > initialState
+            (fadeIn(tween(190, easing = FastOutSlowInEasing)) +
+                slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) {
+                    if (forward) it / 8 else -it / 8
+                })
+                .togetherWith(
+                    fadeOut(tween(120)) +
+                        slideOutHorizontally(tween(160)) { if (forward) -it / 12 else it / 12 }
+                )
+        },
+        label = "savedMealsContent"
+    ) { selectedTab ->
+        val foods = when (selectedTab) {
+            0 -> state.recentMeals.map { ComboFood.fromMeal(it) to "" }
+            1 -> state.favoriteFoods.map {
+                ComboFood(it.name, it.calories, it.proteinG, it.carbsG, it.fatG) to it.servingDesc
+            }
+            else -> emptyList()
         }
-        else -> emptyList()
-    }
-    when {
-        tab == 2 && combos.isEmpty() -> EmptyHint("展开一餐，点「存为常用餐」就能在这里整餐添加。")
-        tab == 2 -> combos.forEach { combo ->
-            MealComboCard(
-                combo = combo, dateLabel = dietRecordDateLabel(state.selectedDate), destination = chosen,
-                enabled = !busy, onAdd = { onCombo(combo) },
-                onRename = { onRename(combo) }, onDelete = { onDelete(combo) }
-            )
-            Spacer(Modifier.height(8.dp))
-        }
-        foods.isEmpty() -> EmptyHint(if (tab == 0) "记录过的食物会出现在这里。" else "在食物库里收藏的食物会出现在这里。")
-        else -> foods.forEachIndexed { index, (food, serving) ->
-            if (index > 0) HorizontalDivider(color = QingLvColors.DividerLight)
-            Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(food.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = QingLvColors.InkPrimary)
-                    Text(
-                        listOf(serving, "${food.calories} kcal").filter { it.isNotBlank() }.joinToString(" · "),
-                        fontSize = 12.sp, color = QingLvColors.InkSecondary
+        Column(Modifier.fillMaxWidth()) {
+            when {
+                selectedTab == 2 && combos.isEmpty() -> EmptyHint("展开一餐，点「存为常用餐」就能在这里整餐添加。")
+                selectedTab == 2 -> combos.forEach { combo ->
+                    MealComboCard(
+                        combo = combo, dateLabel = dietRecordDateLabel(state.selectedDate), destination = chosen,
+                        enabled = !busy, onAdd = { onCombo(combo) },
+                        onRename = { onRename(combo) }, onDelete = { onDelete(combo) }
                     )
+                    Spacer(Modifier.height(8.dp))
                 }
-                SoftIconButton(Icons.Rounded.Add, "把${food.name}添加到${chosen.label}", { onFood(food) },
-                    tint = QingLvColors.VioletPrimary, containerColor = QingLvColors.VioletSoft, enabled = !busy)
+                foods.isEmpty() -> EmptyHint(if (selectedTab == 0) "记录过的食物会出现在这里。" else "在食物库里收藏的食物会出现在这里。")
+                else -> foods.forEachIndexed { index, (food, serving) ->
+                    if (index > 0) HorizontalDivider(color = QingLvColors.DividerLight)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(food.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = QingLvColors.InkPrimary)
+                            Text(
+                                listOf(serving, "${food.calories} kcal").filter { it.isNotBlank() }.joinToString(" · "),
+                                fontSize = 12.sp, color = QingLvColors.InkSecondary
+                            )
+                        }
+                        SoftIconButton(Icons.Rounded.Add, "把${food.name}添加到${chosen.label}", { onFood(food) },
+                            tint = QingLvColors.VioletPrimary, containerColor = QingLvColors.VioletSoft, enabled = !busy)
+                    }
+                }
             }
         }
     }

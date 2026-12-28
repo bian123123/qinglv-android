@@ -29,12 +29,13 @@ fun ExercisePoseBadge(
     tint: Color,
     containerColor: Color,
     modifier: Modifier = Modifier,
-    size: Dp = 44.dp
+    size: Dp = 44.dp,
+    cornerRadius: Dp = 14.dp
 ) {
     Box(
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(cornerRadius))
             .background(containerColor),
         contentAlignment = Alignment.Center
     ) {

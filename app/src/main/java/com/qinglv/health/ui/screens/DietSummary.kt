@@ -1,5 +1,6 @@
 package com.qinglv.health.ui.screens
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -34,9 +35,11 @@ import androidx.compose.ui.unit.sp
 import com.qinglv.health.data.MealEntry
 import com.qinglv.health.ui.HealthUiState
 import com.qinglv.health.ui.components.AnimatedCounterText
+import com.qinglv.health.ui.components.AnimatedNumberText
 import com.qinglv.health.ui.components.CleanCard
 import com.qinglv.health.ui.components.SoftIconButton
 import com.qinglv.health.ui.theme.QingLvColors
+import kotlin.math.roundToInt
 
 // Manual records can omit all three values. Do not present missing data as a measured zero.
 internal data class MealNutrition(
@@ -67,7 +70,11 @@ internal val HealthUiState.netCalorieProgress: Float
 internal fun DietSummary(state: HealthUiState) {
     val macros = remember(state.dayMeals) { state.dayMeals.nutrition() }
     val exceeded = state.calorieExceeded > 0
-    val accent = if (exceeded) Color(0xFFFFB98A) else QingLvColors.LimeAccent
+    val accent by animateColorAsState(
+        targetValue = if (exceeded) Color(0xFFFFB98A) else QingLvColors.LimeAccent,
+        animationSpec = tween(260),
+        label = "dietEnergyAccent"
+    )
     val scale = LocalDensity.current.fontScale
     val background = Brush.linearGradient(
         listOf(QingLvColors.PlumHeroStart, QingLvColors.PlumHeroMid, QingLvColors.PlumHeroEnd)
@@ -91,14 +98,14 @@ internal fun DietSummary(state: HealthUiState) {
             }
             HorizontalDivider(Modifier.padding(vertical = 14.dp), color = Color.White.copy(alpha = 0.14f))
             if (stackMacros) {
-                Macro("蛋白质", macros.grams(macros.protein), Color(0xFF85DEFF), inline = true)
-                Macro("碳水", macros.grams(macros.carbs), Color(0xFFFFC88A), inline = true)
-                Macro("脂肪", macros.grams(macros.fat), Color(0xFFC4AEFF), inline = true)
+                Macro("蛋白质", macros.protein.takeIf { macros.reported > 0 }, Color(0xFF85DEFF), inline = true)
+                Macro("碳水", macros.carbs.takeIf { macros.reported > 0 }, Color(0xFFFFC88A), inline = true)
+                Macro("脂肪", macros.fat.takeIf { macros.reported > 0 }, Color(0xFFC4AEFF), inline = true)
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-                    Macro("蛋白质", macros.grams(macros.protein), Color(0xFF85DEFF))
-                    Macro("碳水", macros.grams(macros.carbs), Color(0xFFFFC88A))
-                    Macro("脂肪", macros.grams(macros.fat), Color(0xFFC4AEFF))
+                    Macro("蛋白质", macros.protein.takeIf { macros.reported > 0 }, Color(0xFF85DEFF))
+                    Macro("碳水", macros.carbs.takeIf { macros.reported > 0 }, Color(0xFFFFC88A))
+                    Macro("脂肪", macros.fat.takeIf { macros.reported > 0 }, Color(0xFFC4AEFF))
                 }
             }
             if (macros.reported < macros.count) {
@@ -138,14 +145,15 @@ private fun EnergyRing(state: HealthUiState, accent: Color) {
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(if (exceeded) "超出目标" else "剩余热量", color = QingLvColors.HeroSubtext, fontSize = 12.sp, lineHeight = 16.sp)
-            AnimatedCounterText(
-                amount.toString(),
+            AnimatedNumberText(
+                value = amount.toFloat(),
                 fontSize = when {
                     amount >= 100000 -> 19.sp
                     amount >= 10000 -> 23.sp
                     else -> 29.sp
                 },
-                color = accent
+                color = accent,
+                format = { it.roundToInt().toString() }
             )
             Text("kcal", color = QingLvColors.HeroSubtext, fontSize = 12.sp, lineHeight = 16.sp)
         }
@@ -167,16 +175,19 @@ private fun EnergyBreakdown(state: HealthUiState) {
 private fun EnergyRow(label: String, value: Int, highlight: Boolean = false) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), color = QingLvColors.HeroSubtext, fontSize = 13.sp, lineHeight = 18.sp)
-        Text(
-            value.toString(), fontWeight = if (highlight) FontWeight.Bold else FontWeight.Medium,
-            fontSize = if (highlight) 18.sp else 14.sp, lineHeight = 21.sp,
-            color = Color.White
+        AnimatedNumberText(
+            value = value.toFloat(),
+            fontSize = if (highlight) 18.sp else 14.sp,
+            lineHeight = 21.sp,
+            color = Color.White,
+            fontWeight = if (highlight) FontWeight.Bold else FontWeight.Medium,
+            format = { it.roundToInt().toString() }
         )
     }
 }
 
 @Composable
-private fun Macro(label: String, value: String, color: Color, inline: Boolean = false) {
+private fun Macro(label: String, value: Int?, color: Color, inline: Boolean = false) {
     val name: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(7.dp).background(color, CircleShape))
@@ -185,7 +196,28 @@ private fun Macro(label: String, value: String, color: Color, inline: Boolean = 
         }
     }
     val number: @Composable () -> Unit = {
-        Text(value, fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+        if (value == null) {
+            Text("—", fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+        } else {
+            Row(verticalAlignment = Alignment.Bottom) {
+                AnimatedNumberText(
+                    value = value.toFloat(),
+                    fontSize = 17.sp,
+                    lineHeight = 24.sp,
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                    format = { it.roundToInt().toString() }
+                )
+                Spacer(Modifier.width(3.dp))
+                Text(
+                    "g",
+                    fontSize = 11.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White.copy(alpha = 0.72f)
+                )
+            }
+        }
     }
     if (inline) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -217,9 +249,11 @@ internal fun WaterTracker(cups: Int, target: Int, onAdjust: (Int) -> Unit) {
             }
             Spacer(Modifier.width(11.dp))
             Column(Modifier.weight(1f)) {
-                Text(
-                    "饮水  $cups / $goal 杯",
-                    fontSize = 15.sp, lineHeight = 21.sp, color = QingLvColors.InkPrimary, fontWeight = FontWeight.SemiBold
+                AnimatedCounterText(
+                    text = "饮水  $cups / $goal 杯",
+                    fontSize = 15.sp,
+                    color = QingLvColors.InkPrimary,
+                    fontWeight = FontWeight.SemiBold
                 )
                 Canvas(Modifier.fillMaxWidth().padding(vertical = 5.dp).height(6.dp).progressSemantics(progress)) {
                     val segments = if (goal <= 16) goal else 1
@@ -234,7 +268,12 @@ internal fun WaterTracker(cups: Int, target: Int, onAdjust: (Int) -> Unit) {
                     }
                 }
                 val detail = if (cups >= goal) "已达标" else "还差 ${goal - cups} 杯"
-                Text("${cups * 250} ml · $detail", fontSize = 12.sp, lineHeight = 16.sp, color = QingLvColors.InkSecondary)
+                AnimatedCounterText(
+                    text = "${cups * 250} ml · $detail",
+                    fontSize = 12.sp,
+                    color = QingLvColors.InkSecondary,
+                    fontWeight = FontWeight.Normal
+                )
             }
             Spacer(Modifier.width(8.dp))
             SoftIconButton(Icons.Rounded.Remove, "减少一杯饮水", { onAdjust(-1) },

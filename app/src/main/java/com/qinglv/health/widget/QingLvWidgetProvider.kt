@@ -10,9 +10,7 @@ import android.view.View
 import android.widget.RemoteViews
 import com.qinglv.health.MainActivity
 import com.qinglv.health.R
-import com.qinglv.health.data.HealthRepository
-import com.qinglv.health.data.PrivacySettings
-import com.qinglv.health.data.WeightConverter
+import com.qinglv.health.data.*
 import java.time.LocalDate
 import java.util.concurrent.Executors
 

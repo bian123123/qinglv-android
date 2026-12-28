@@ -1,7 +1,16 @@
 package com.qinglv.health.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -33,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
@@ -45,7 +55,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qinglv.health.data.MealEntry
 import com.qinglv.health.data.MealType
+import com.qinglv.health.ui.components.AnimatedCounterText
+import com.qinglv.health.ui.components.AnimatedNumberText
 import com.qinglv.health.ui.components.CleanCard
+import com.qinglv.health.ui.components.QingLvMotion
 import com.qinglv.health.ui.components.SoftIconButton
 import com.qinglv.health.ui.components.SoftTextAction
 import com.qinglv.health.ui.components.bounceClickable
@@ -77,7 +90,12 @@ internal fun MealJournal(
     val groups = remember(meals) { meals.groupBy { it.mealType } }
     Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("分餐记录", Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = QingLvColors.InkPrimary)
-        Text("${meals.size} 项 · $totalCalories kcal", fontSize = 13.sp, color = QingLvColors.InkSecondary)
+        AnimatedCounterText(
+            text = "${meals.size} 项 · $totalCalories kcal",
+            fontSize = 13.sp,
+            color = QingLvColors.InkSecondary,
+            fontWeight = FontWeight.Normal
+        )
     }
     CleanCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 23.dp) {
         Column(Modifier.padding(horizontal = 13.dp, vertical = 3.dp)) {
@@ -101,7 +119,11 @@ internal fun MealJournal(
                         tint = QingLvColors.VioletPrimary, containerColor = QingLvColors.VioletSoft,
                         touchSize = 32.dp, iconSize = 20.dp)
                 }
-                AnimatedVisibility(expanded && foods.isNotEmpty()) {
+                AnimatedVisibility(
+                    visible = expanded && foods.isNotEmpty(),
+                    enter = expandVertically(QingLvMotion.size()) + fadeIn(tween(180)),
+                    exit = shrinkVertically(QingLvMotion.size()) + fadeOut(tween(120))
+                ) {
                     val request = remember { BringIntoViewRequester() }
                     var detailsHeight by remember { mutableIntStateOf(0) }
                     val inset = mainTabBottomPadding()
@@ -115,22 +137,39 @@ internal fun MealJournal(
                         }
                     }
                     Column(Modifier.bringIntoViewRequester(request).onSizeChanged { detailsHeight = it.height }
+                        .animateContentSize(QingLvMotion.size(), alignment = Alignment.TopStart)
                         .padding(bottom = 5.dp)) {
                         if (foods.size > 1) {
                             val sum = foods.nutrition()
-                            Text(
-                                "本餐合计 · ${sum.description()}" + if (sum.reported in 1 until sum.count) "（部分）" else "",
-                                color = QingLvColors.InkSecondary, fontSize = 12.sp, lineHeight = 18.sp
+                            AnimatedCounterText(
+                                text = "本餐合计 · ${sum.description()}" +
+                                    if (sum.reported in 1 until sum.count) "（部分）" else "",
+                                fontSize = 12.sp,
+                                color = QingLvColors.InkSecondary,
+                                fontWeight = FontWeight.Normal
                             )
                         }
-                        foods.forEach { entry ->
-                            FoodLine(entry, showCalories = foods.size > 1, onEdit, onDelete)
+                        AnimatedContent(
+                            targetState = foods,
+                            transitionSpec = {
+                                (fadeIn(tween(190)) togetherWith fadeOut(tween(120)))
+                            },
+                            label = "mealFoodLines_${type.name}"
+                        ) { visibleFoods ->
+                            Column(Modifier.fillMaxWidth()) {
+                                visibleFoods.forEach { entry ->
+                                    FoodLine(entry, showCalories = visibleFoods.size > 1, onEdit, onDelete)
+                                }
+                            }
                         }
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             val share = if (totalCalories > 0) (100f * subtotal / totalCalories).roundToInt() else null
-                            Text(
-                                if (share == null) "${foods.size} 项食物" else "占当日摄入 $share%",
-                                Modifier.weight(1f), fontSize = 12.sp, color = QingLvColors.InkSecondary
+                            AnimatedCounterText(
+                                text = if (share == null) "${foods.size} 项食物" else "占当日摄入 $share%",
+                                fontSize = 12.sp,
+                                color = QingLvColors.InkSecondary,
+                                fontWeight = FontWeight.Normal,
+                                modifier = Modifier.weight(1f)
                             )
                             SoftTextAction("存为常用餐", onClick = { onSave(type, foods) }, enabled = canSave)
                         }
@@ -167,18 +206,41 @@ private fun MealHeader(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(type.label, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = QingLvColors.InkPrimary)
                 if (foods.isNotEmpty()) {
+                    val arrowRotation by animateFloatAsState(
+                        targetValue = if (expanded) 180f else 0f,
+                        animationSpec = tween(200),
+                        label = "mealArrow_${type.name}"
+                    )
                     Icon(
-                        if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        null, Modifier.size(17.dp), tint = QingLvColors.InkMuted
+                        Icons.Rounded.ExpandMore,
+                        null,
+                        Modifier.size(17.dp).graphicsLayer { rotationZ = arrowRotation },
+                        tint = QingLvColors.InkMuted
                     )
                 }
             }
-            Text(preview, fontSize = 12.sp, lineHeight = 18.sp, color = QingLvColors.InkSecondary,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            AnimatedContent(
+                targetState = preview,
+                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                label = "mealPreview_${type.name}"
+            ) { previewText ->
+                Text(previewText, fontSize = 12.sp, lineHeight = 18.sp, color = QingLvColors.InkSecondary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         if (foods.isNotEmpty()) {
             Spacer(Modifier.width(6.dp))
-            Text("$subtotal kcal", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = QingLvColors.InkPrimary)
+            Row(verticalAlignment = Alignment.Bottom) {
+                AnimatedNumberText(
+                    value = subtotal.toFloat(),
+                    fontSize = 13.sp,
+                    color = QingLvColors.InkPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    format = { it.roundToInt().toString() }
+                )
+                Spacer(Modifier.width(3.dp))
+                Text("kcal", fontSize = 10.sp, color = QingLvColors.InkMuted, modifier = Modifier.padding(bottom = 1.5.dp))
+            }
         }
     }
 }

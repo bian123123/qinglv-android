@@ -4,7 +4,21 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +29,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,6 +49,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +59,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -62,6 +81,7 @@ import com.qinglv.health.data.DeepSeekSettings
 import com.qinglv.health.data.MealType
 import com.qinglv.health.ui.theme.QingLvColors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -219,6 +239,42 @@ fun DeepSeekSettingsDialog(
     }
 }
 
+@Composable
+private fun AiPhotoScanOverlay(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "aiPhotoScan")
+    val scanColor = QingLvColors.LimeAccent
+    val progress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1050, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "aiPhotoScanPosition"
+    )
+    Canvas(modifier = modifier) {
+        val y = size.height * progress
+        val band = 10.dp.toPx()
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    scanColor.copy(alpha = 0.38f),
+                    Color.Transparent
+                ),
+                startY = y - band,
+                endY = y + band
+            )
+        )
+        drawLine(
+            color = scanColor.copy(alpha = 0.95f),
+            start = Offset(0f, y),
+            end = Offset(size.width, y),
+            strokeWidth = 1.2.dp.toPx()
+        )
+    }
+}
+
 /**
  * Bottom sheet allowing natural-language meal calorie & macro estimation via DeepSeek.
  */
@@ -247,6 +303,24 @@ fun AiMealEstimateSheet(
     val busy = loading || encodingImage
     val activeTarget = AiAssistantStore.resolveTarget(context, needsVision = !selectedImageBase64.isNullOrBlank())
     val configured = activeTarget != null
+    val hasPreviewImage = selectedImageBitmap != null
+    val loadingMessages = remember(hasPreviewImage) {
+        if (hasPreviewImage) {
+            listOf("正在识别食物图片…", "正在拆分食材与份量…", "正在估算热量与营养素…")
+        } else {
+            listOf("正在理解餐食描述…", "正在估算热量与营养素…", "正在核对蛋白、碳水与脂肪…")
+        }
+    }
+    var loadingStage by remember(hasPreviewImage) { mutableStateOf(0) }
+    LaunchedEffect(loading, loadingMessages) {
+        loadingStage = 0
+        if (loading) {
+            while (true) {
+                delay(760)
+                loadingStage = (loadingStage + 1).coerceAtMost(loadingMessages.lastIndex)
+            }
+        }
+    }
 
     fun invalidateEstimate() {
         estimate = null
@@ -453,6 +527,13 @@ fun AiMealEstimateSheet(
                             .size(64.dp)
                             .clip(RoundedCornerShape(12.dp))
                     )
+                    if (loading) {
+                        AiPhotoScanOverlay(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .clip(RoundedCornerShape(12.dp))
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -619,11 +700,24 @@ fun AiMealEstimateSheet(
                     color = QingLvColors.VioletPrimary
                 )
                 Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = if (previewBitmap != null) "正在识别图片并估算热量…" else "AI 正在估算热量与营养素…",
-                    fontSize = 13.sp,
-                    color = QingLvColors.InkSecondary
-                )
+                AnimatedContent(
+                    targetState = loadingMessages[loadingStage],
+                    transitionSpec = {
+                        (fadeIn(tween(160, easing = FastOutSlowInEasing)) +
+                            slideInVertically(tween(190, easing = FastOutSlowInEasing)) { it / 3 })
+                            .togetherWith(
+                                fadeOut(tween(120)) +
+                                    slideOutVertically(tween(150)) { -it / 3 }
+                            )
+                    },
+                    label = "aiEstimateStage"
+                ) { stageMessage ->
+                    Text(
+                        text = stageMessage,
+                        fontSize = 13.sp,
+                        color = QingLvColors.InkSecondary
+                    )
+                }
             }
         }
 
@@ -636,7 +730,19 @@ fun AiMealEstimateSheet(
             )
         }
 
-        estimate?.let { result ->
+        AnimatedContent(
+            targetState = estimate,
+            transitionSpec = {
+                (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
+                    slideInVertically(tween(290, easing = FastOutSlowInEasing)) { it / 4 })
+                    .togetherWith(
+                        fadeOut(tween(140)) +
+                            slideOutVertically(tween(180)) { -it / 6 }
+                    )
+            },
+            label = "aiEstimateReveal"
+        ) { result ->
+            if (result != null) {
             var name by remember(result) { mutableStateOf(result.name) }
             var portion by remember(result) { mutableStateOf("1") }
             var calories by remember(result) { mutableStateOf(result.calories.toString()) }
@@ -676,11 +782,30 @@ fun AiMealEstimateSheet(
                                 color = QingLvColors.InkPrimary)
                             Text("保存前可以调整食物与份量", fontSize = 12.sp, color = QingLvColors.InkSecondary)
                         }
-                        Text(
-                            text = "${finalCalories?.toString() ?: "—"} kcal",
-                            style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                                color = QingLvColors.VioletPrimary, fontFeatureSettings = "tnum")
-                        )
+                        if (finalCalories != null) {
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                AnimatedNumberText(
+                                    value = finalCalories.toFloat(),
+                                    fontSize = 20.sp,
+                                    color = QingLvColors.VioletPrimary,
+                                    format = { it.roundToInt().toString() }
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "kcal",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = QingLvColors.VioletPrimary,
+                                    modifier = Modifier.padding(bottom = 3.dp)
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = "— kcal",
+                                style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                                    color = QingLvColors.VioletPrimary, fontFeatureSettings = "tnum")
+                            )
+                        }
                     }
                     SoftInputField(
                         value = name, onValueChange = { name = it.take(80) }, label = "食物名称",
@@ -718,8 +843,12 @@ fun AiMealEstimateSheet(
                             isError = finalFat == null, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                     }
                     if (valid) {
-                        Text("本次记录：蛋白 ${finalProtein}g · 碳水 ${finalCarbs}g · 脂肪 ${finalFat}g",
-                            fontSize = 12.sp, color = QingLvColors.InkSecondary)
+                        AnimatedCounterText(
+                            text = "本次记录：蛋白 ${finalProtein}g · 碳水 ${finalCarbs}g · 脂肪 ${finalFat}g",
+                            fontSize = 12.sp,
+                            color = QingLvColors.InkSecondary,
+                            fontWeight = FontWeight.Normal
+                        )
                     } else {
                         Text("请输入有效份量及非负整数营养值", fontSize = 12.sp, color = QingLvColors.PeachInk)
                     }
@@ -762,18 +891,19 @@ fun AiMealEstimateSheet(
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-        } ?: run {
-            PrimaryLimeButton(
-                text = if (loading) "估算中…" else "开始估算热量",
-                enabled = canEstimate,
-                onClick = {
-                    if (!DeepSeekSettings.isConfigured(context)) {
-                        onOpenSettings()
-                    } else {
-                        runEstimate()
+            } else {
+                PrimaryLimeButton(
+                    text = if (loading) "估算中…" else "开始估算热量",
+                    enabled = canEstimate,
+                    onClick = {
+                        if (!DeepSeekSettings.isConfigured(context)) {
+                            onOpenSettings()
+                        } else {
+                            runEstimate()
+                        }
                     }
-                }
-            )
+                )
+            }
         }
     }
 }

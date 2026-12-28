@@ -77,6 +77,26 @@ data class AiMealEstimate(
     val note: String
 )
 
+data class AiWorkoutEstimate(
+    val title: String,
+    val category: WorkoutCategory,
+    val durationMinutes: Int,
+    val caloriesBurned: Int,
+    val note: String
+)
+
+data class AiGuidedExerciseItem(
+    val id: String,
+    val workSeconds: Int,
+    val restSeconds: Int
+)
+
+data class AiWorkoutPlanSuggestion(
+    val planName: String,
+    val summary: String,
+    val items: List<AiGuidedExerciseItem>
+)
+
 object DeepSeekClient {
     private const val CONNECT_TIMEOUT_MS = 12_000
     private const val READ_TIMEOUT_MS = 45_000
@@ -216,6 +236,265 @@ JSON 字段如下：
         }.recoverCatching { throwable ->
             throw IllegalStateException(friendlyErrorMessage(throwable, providerName), throwable)
         }
+    }
+
+    private const val WORKOUT_ESTIMATE_PROMPT = """你是一位专业、简洁的运动消耗估算助手。用户会用自然语言描述刚完成的运动，或上传运动记录截图（如手表、Keep、微信运动、跑步机屏幕等）。
+请结合提供的体重信息（若有）按常见 MET 代谢当量合理估算时长与消耗热量，严格只返回一个 JSON 对象，不要包含任何多余文字或 Markdown 代码块。
+JSON 字段如下：
+{
+  "title": "简短清晰的运动名称（最多14个字）",
+  "category": "CARDIO、STRENGTH、STRETCH 或 WALK 四选一",
+  "durationMinutes": 整数时长(分钟，1到600),
+  "caloriesBurned": 整数消耗热量(kcal，1到5000),
+  "note": "简短说明估算依据（最多50个字）"
+}"""
+
+    private const val WORKOUT_PLAN_PROMPT = """你是一位专业、温和的居家跟练编排教练。请根据用户的需求与当日身体状态，严格从提供的候选动作库中挑选 3 到 8 个动作，并合理安排顺序、每项训练秒数（15~180，5的倍数）和组间休息秒数（5~60，5的倍数）。
+只能使用候选动作库中已有的 id，禁止编造不存在的 id。严格只返回一个 JSON 对象，不要包含多余文字或 Markdown 代码块。
+JSON 字段如下：
+{
+  "planName": "简短有吸引力的计划名（最多12个字）",
+  "summary": "简短说明编排思路和节奏提醒（最多60个字）",
+  "exercises": [
+    {"id": "动作id", "workSeconds": 40, "restSeconds": 15}
+  ]
+}"""
+
+    suspend fun estimateWorkout(
+        target: ResolvedAiTarget,
+        workoutDescription: String,
+        imageBase64Jpeg: String? = null,
+        userWeightKg: Float? = null
+    ): Result<AiWorkoutEstimate> = withContext(Dispatchers.IO) {
+        val key = target.apiKey.trim()
+        val desc = workoutDescription.trim()
+        val hasImage = !imageBase64Jpeg.isNullOrBlank()
+        if (key.isEmpty()) return@withContext Result.failure(IllegalStateException("请先在设置 → AI 辅助中配置 API Key"))
+        if (desc.isEmpty() && !hasImage) {
+            return@withContext Result.failure(IllegalArgumentException("请输入运动描述或上传运动截图"))
+        }
+
+        val effectiveEndpoint = resolveChatCompletionsEndpoint(target.endpoint)
+        val effectiveModel = if (hasImage && target.endpoint == DeepSeekSettings.API_ENDPOINT && target.modelId == DeepSeekSettings.DEFAULT_MODEL) {
+            DeepSeekSettings.VISION_MODEL
+        } else {
+            target.modelId.ifBlank { DeepSeekSettings.DEFAULT_MODEL }
+        }
+        val effectiveMaxTokens = target.maxTokens.coerceIn(128, 16384)
+        val effectiveReadTimeoutMs = (target.timeoutSeconds.coerceIn(10, 180)) * 1000
+        val shouldDisableThinking = target.disableThinking || effectiveModel.contains("flash", ignoreCase = true)
+
+        val weightHint = userWeightKg?.let { String.format(java.util.Locale.US, "用户当前体重约 %.1f kg。", it) }.orEmpty()
+        val userText = when {
+            hasImage && desc.isNotEmpty() -> "${weightHint}请结合运动截图和以下补充说明估算运动时长与热量消耗，仅返回 JSON：$desc"
+            hasImage -> "${weightHint}请识别图片中的运动记录数据，估算运动名称、分类、时长与热量消耗，仅返回 JSON。"
+            else -> "${weightHint}请根据以下描述估算运动信息与热量消耗，仅返回 JSON：$desc"
+        }
+
+        val userMessage = if (hasImage) {
+            JSONObject().apply {
+                put("role", "user")
+                put(
+                    "content",
+                    JSONArray().apply {
+                        put(
+                            JSONObject()
+                                .put("type", "image_url")
+                                .put(
+                                    "image_url",
+                                    JSONObject()
+                                        .put("url", "data:image/jpeg;base64,$imageBase64Jpeg")
+                                        .put("detail", "auto")
+                                )
+                        )
+                        put(JSONObject().put("type", "text").put("text", userText))
+                    }
+                )
+            }
+        } else {
+            JSONObject().put("role", "user").put("content", userText)
+        }
+
+        val fallbackTitle = desc.takeIf { it.isNotBlank() }?.take(14) ?: "AI 识别运动"
+
+        fun buildPayload(useJsonMode: Boolean): String = JSONObject().apply {
+            put("model", effectiveModel)
+            if (shouldDisableThinking) {
+                put("reasoning_effort", "none")
+            } else {
+                put("temperature", target.temperature.coerceIn(0f, 2f).toDouble())
+            }
+            put("max_tokens", effectiveMaxTokens)
+            if (useJsonMode) {
+                put("response_format", JSONObject().put("type", "json_object"))
+            }
+            put(
+                "messages",
+                JSONArray().apply {
+                    put(JSONObject().put("role", "system").put("content", WORKOUT_ESTIMATE_PROMPT))
+                    put(userMessage)
+                }
+            )
+        }.toString()
+
+        runCatching {
+            val firstRaw = postJson(effectiveEndpoint, key, buildPayload(useJsonMode = true), effectiveReadTimeoutMs)
+            try {
+                parseWorkoutEstimateResponse(firstRaw, fallbackTitle = fallbackTitle)
+            } catch (_: EmptyContentException) {
+                val retryRaw = postJson(effectiveEndpoint, key, buildPayload(useJsonMode = false), effectiveReadTimeoutMs)
+                parseWorkoutEstimateResponse(retryRaw, fallbackTitle = fallbackTitle)
+            }
+        }.recoverCatching { throwable ->
+            throw IllegalStateException(friendlyErrorMessage(throwable, target.providerName), throwable)
+        }
+    }
+
+    suspend fun generateWorkoutPlan(
+        target: ResolvedAiTarget,
+        userGoal: String,
+        availableExercises: List<GuidedExercise>,
+        contextSummary: String
+    ): Result<AiWorkoutPlanSuggestion> = withContext(Dispatchers.IO) {
+        val key = target.apiKey.trim()
+        val goal = userGoal.trim()
+        if (key.isEmpty()) return@withContext Result.failure(IllegalStateException("请先在设置 → AI 辅助中配置 API Key"))
+        if (goal.isEmpty()) return@withContext Result.failure(IllegalArgumentException("请选择场景或输入训练需求"))
+        if (availableExercises.isEmpty()) return@withContext Result.failure(IllegalStateException("当前没有可用动作库"))
+
+        val effectiveEndpoint = resolveChatCompletionsEndpoint(target.endpoint)
+        val effectiveModel = target.modelId.ifBlank { DeepSeekSettings.DEFAULT_MODEL }
+        val effectiveMaxTokens = target.maxTokens.coerceIn(256, 16384)
+        val effectiveReadTimeoutMs = (target.timeoutSeconds.coerceIn(10, 180)) * 1000
+        val shouldDisableThinking = target.disableThinking || effectiveModel.contains("flash", ignoreCase = true)
+
+        val catalogText = availableExercises.joinToString("\n") { ex ->
+            "- id=${ex.id} | ${ex.title} | 分类=${ex.category.name}(${ex.category.label}) | 说明=${ex.posture} | 默认=${ex.workSeconds}s/休${ex.restSeconds}s"
+        }
+        val userPrompt = buildString {
+            appendLine("用户需求：$goal")
+            if (contextSummary.isNotBlank()) {
+                appendLine("用户当前状态：$contextSummary")
+            }
+            appendLine("候选动作库：")
+            append(catalogText)
+        }
+
+        fun buildPayload(useJsonMode: Boolean): String = JSONObject().apply {
+            put("model", effectiveModel)
+            if (shouldDisableThinking) {
+                put("reasoning_effort", "none")
+            } else {
+                put("temperature", target.temperature.coerceIn(0f, 2f).toDouble())
+            }
+            put("max_tokens", effectiveMaxTokens)
+            if (useJsonMode) {
+                put("response_format", JSONObject().put("type", "json_object"))
+            }
+            put(
+                "messages",
+                JSONArray().apply {
+                    put(JSONObject().put("role", "system").put("content", WORKOUT_PLAN_PROMPT))
+                    put(JSONObject().put("role", "user").put("content", userPrompt))
+                }
+            )
+        }.toString()
+
+        val allowedIds = availableExercises.mapTo(HashSet()) { it.id }
+
+        runCatching {
+            val firstRaw = postJson(effectiveEndpoint, key, buildPayload(useJsonMode = true), effectiveReadTimeoutMs)
+            try {
+                parseWorkoutPlanResponse(firstRaw, allowedIds = allowedIds)
+            } catch (_: EmptyContentException) {
+                val retryRaw = postJson(effectiveEndpoint, key, buildPayload(useJsonMode = false), effectiveReadTimeoutMs)
+                parseWorkoutPlanResponse(retryRaw, allowedIds = allowedIds)
+            }
+        }.recoverCatching { throwable ->
+            throw IllegalStateException(friendlyErrorMessage(throwable, target.providerName), throwable)
+        }
+    }
+
+    internal fun parseWorkoutEstimateResponse(
+        rawCompletionJson: String,
+        fallbackTitle: String = "AI 估算运动"
+    ): AiWorkoutEstimate {
+        val obj = extractCompletionJsonObject(rawCompletionJson)
+        val duration = obj.optDouble("durationMinutes", 0.0).toInt().coerceIn(0, 600)
+        val calories = obj.optDouble("caloriesBurned", 0.0).toInt().coerceIn(0, 5000)
+        if (duration <= 0 && calories <= 0) {
+            error("未能识别有效的运动时长或热量，请描述更具体一些")
+        }
+        val title = obj.optString("title", fallbackTitle).trim().ifBlank { fallbackTitle }.take(20)
+        val categoryRaw = obj.optString("category", "CARDIO").trim().uppercase()
+        val category = WorkoutCategory.entries.firstOrNull { it.name == categoryRaw } ?: WorkoutCategory.CARDIO
+        val finalDuration = if (duration > 0) duration else ((calories / category.kcalPerMin.toFloat()).toInt()).coerceIn(5, 180)
+        val finalCalories = if (calories > 0) calories else (finalDuration * category.kcalPerMin).coerceIn(1, 5000)
+        val note = obj.optString("note", "").trim().take(80)
+        return AiWorkoutEstimate(
+            title = title,
+            category = category,
+            durationMinutes = finalDuration,
+            caloriesBurned = finalCalories,
+            note = note
+        )
+    }
+
+    internal fun parseWorkoutPlanResponse(
+        rawCompletionJson: String,
+        allowedIds: Set<String>
+    ): AiWorkoutPlanSuggestion {
+        val obj = extractCompletionJsonObject(rawCompletionJson)
+        val arr = obj.optJSONArray("exercises")
+            ?: throw EmptyContentException("未能解析推荐动作列表，请重试")
+        val seen = HashSet<String>()
+        val items = buildList {
+            for (i in 0 until arr.length()) {
+                val itemObj = arr.optJSONObject(i) ?: continue
+                val id = itemObj.optString("id", "").trim()
+                if (id !in allowedIds || !seen.add(id)) continue
+                val work = roundTo5(itemObj.optDouble("workSeconds", 40.0).toInt().coerceIn(15, 180))
+                val rest = roundTo5(itemObj.optDouble("restSeconds", 15.0).toInt().coerceIn(5, 60))
+                add(AiGuidedExerciseItem(id = id, workSeconds = work, restSeconds = rest))
+            }
+        }
+        if (items.isEmpty()) {
+            throw EmptyContentException("AI 未匹配到有效动作，请换个说法重试")
+        }
+        val planName = obj.optString("planName", "AI 定制跟练").trim().ifBlank { "AI 定制跟练" }.take(16)
+        val summary = obj.optString("summary", "").trim().take(80)
+        return AiWorkoutPlanSuggestion(planName = planName, summary = summary, items = items)
+    }
+
+    private fun roundTo5(seconds: Int): Int = ((seconds + 2) / 5) * 5
+
+    private fun extractCompletionJsonObject(rawCompletionJson: String): JSONObject {
+        if (rawCompletionJson.isBlank()) {
+            throw EmptyContentException("AI 返回空响应，请稍后重试")
+        }
+        val root = JSONObject(rawCompletionJson)
+        val choices = root.optJSONArray("choices")
+            ?: error("响应格式异常：缺少 choices")
+        if (choices.length() == 0) error("AI 未返回有效结果")
+        val firstChoice = choices.getJSONObject(0)
+        val finishReason = firstChoice.optString("finish_reason", "")
+        val contentRaw = firstChoice
+            .getJSONObject("message")
+            .optString("content", "")
+            .trim()
+        if (contentRaw.isEmpty()) {
+            val msg = if (finishReason == "length") {
+                "输出被截断，请重试或精简描述"
+            } else {
+                "模型未返回有效结果，请重试"
+            }
+            throw EmptyContentException(msg)
+        }
+        val jsonText = extractJsonObject(contentRaw)
+        if (jsonText.isBlank()) {
+            throw EmptyContentException("未能解析返回结果，请重试")
+        }
+        return JSONObject(jsonText)
     }
 
     suspend fun testConnection(target: ResolvedAiTarget): Result<String> = testConnection(
