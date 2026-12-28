@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import com.qinglv.health.data.BodyMetrics
 import com.qinglv.health.data.WeightConverter
 import com.qinglv.health.ui.HealthUiState
+import com.qinglv.health.ui.components.CleanCard
 import com.qinglv.health.ui.components.bounceClickable
 import com.qinglv.health.ui.theme.QingLvColors
 import java.time.LocalDate
@@ -101,20 +102,20 @@ fun BodyDossierScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
+                CleanCard(
+                    cornerRadius = 16.dp,
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .border(1.dp, QingLvColors.DividerLight, CircleShape)
-                        .bounceClickable(pressedScale = 0.90f, onClick = onBack),
-                    contentAlignment = Alignment.Center
+                        .size(42.dp)
+                        .bounceClickable(pressedScale = 0.90f, onClick = onBack)
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "返回",
-                        tint = QingLvColors.InkPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "返回",
+                            tint = QingLvColors.InkPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {

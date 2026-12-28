@@ -323,13 +323,14 @@ fun ProfileScreen(
 
                     Spacer(modifier = Modifier.height(18.dp))
 
-                    // Clean frosted summary strip for body metrics
+                    // Clean frosted summary strip for body metrics (tap to open Body Dossier)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(18.dp))
                             .background(if (isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.82f))
                             .border(1.dp, QingLvColors.CardHairline, RoundedCornerShape(18.dp))
+                            .bounceClickable(pressedScale = 0.985f, onClick = onOpenBodyDossier)
                             .padding(vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -506,8 +507,8 @@ fun ProfileScreen(
                                         .clip(CircleShape)
                                         .background(if (isLogged) QingLvColors.MintSoft else QingLvColors.InputSurface)
                                         .border(
-                                            width = 1.dp,
-                                            color = if (isToday) QingLvColors.VioletPrimary.copy(alpha = 0.55f) else Color.Transparent,
+                                            width = if (isToday) 1.5.dp else 1.dp,
+                                            color = if (isToday) QingLvColors.VioletPrimary.copy(alpha = 0.72f) else Color.Transparent,
                                             shape = CircleShape
                                         ),
                                     contentAlignment = Alignment.Center
@@ -607,7 +608,10 @@ fun ProfileScreen(
                         statusTint = if (uiState.bmi != null) QingLvColors.SkyInk else QingLvColors.InkMuted,
                         onClick = onOpenBodyDossier
                     )
-                    HorizontalDivider(color = QingLvColors.DividerLight)
+                    HorizontalDivider(
+                        color = QingLvColors.DividerLight,
+                        modifier = Modifier.padding(start = 50.dp)
+                    )
 
                     ProfileMenuRow(
                         icon = Icons.Rounded.EmojiEvents,
@@ -620,7 +624,10 @@ fun ProfileScreen(
                         statusTint = if (milestoneSnapshot.unlockedCount > 0) QingLvColors.PeachInk else QingLvColors.InkMuted,
                         onClick = onOpenMilestones
                     )
-                    HorizontalDivider(color = QingLvColors.DividerLight)
+                    HorizontalDivider(
+                        color = QingLvColors.DividerLight,
+                        modifier = Modifier.padding(start = 50.dp)
+                    )
 
                     ProfileMenuRow(
                         icon = Icons.Rounded.Flag,
@@ -630,7 +637,10 @@ fun ProfileScreen(
                         subtitle = "每日热量、运动与饮水目标",
                         onClick = onOpenGoals
                     )
-                    HorizontalDivider(color = QingLvColors.DividerLight)
+                    HorizontalDivider(
+                        color = QingLvColors.DividerLight,
+                        modifier = Modifier.padding(start = 50.dp)
+                    )
 
                     ProfileMenuRow(
                         icon = Icons.Rounded.NotificationsActive,
@@ -644,7 +654,11 @@ fun ProfileScreen(
                         onClick = onOpenReminders
                     )
 
-                    ProfileGroupLabel("偏好与数据", modifier = Modifier.padding(top = 10.dp))
+                    HorizontalDivider(
+                        color = QingLvColors.DividerLight.copy(alpha = 0.75f),
+                        modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
+                    )
+                    ProfileGroupLabel("偏好与数据", modifier = Modifier.padding(top = 4.dp))
                     ProfileMenuRow(
                         icon = Icons.Rounded.Settings,
                         iconBg = QingLvColors.SkySoft,
@@ -895,12 +909,16 @@ private fun ProfileMenuRow(
                 text = title,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = QingLvColors.InkPrimary
+                color = QingLvColors.InkPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
                 fontSize = 12.sp,
-                color = QingLvColors.InkMuted
+                color = QingLvColors.InkMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
         if (status != null) {

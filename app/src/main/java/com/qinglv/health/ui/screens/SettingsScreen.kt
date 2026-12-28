@@ -43,10 +43,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qinglv.health.BuildConfig
-import com.qinglv.health.data.DeepSeekSettings
 import com.qinglv.health.data.ThemeMode
 import com.qinglv.health.data.UpdateState
 import com.qinglv.health.data.WeightUnit
@@ -77,7 +77,6 @@ fun SettingsScreen(
     val context = LocalContext.current
     val goals = uiState.goals
     val activeRemindersCount = uiState.reminders.count { it.enabled }
-    val deepSeekKey = DeepSeekSettings.getApiKey(context).takeIf { deepSeekKeyVersion >= 0 }.orEmpty()
 
     LazyColumn(
         state = listState,
@@ -118,7 +117,7 @@ fun SettingsScreen(
             }
         }
 
-        // General Preferences Section (Haptics, Appearance, Weight Unit) — unified row layout
+        // General Preferences Section (Haptics, Appearance, Weight Unit)
         item {
             CleanCard(
                 cornerRadius = 24.dp,
@@ -129,6 +128,7 @@ fun SettingsScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
+                    SettingsGroupLabel("偏好体验")
                     SettingsControlRow(
                         icon = Icons.Rounded.Vibration,
                         iconBg = QingLvColors.VioletSoft,
@@ -142,7 +142,10 @@ fun SettingsScreen(
                             )
                         }
                     )
-                    HorizontalDivider(color = QingLvColors.DividerLight)
+                    HorizontalDivider(
+                        color = QingLvColors.DividerLight,
+                        modifier = Modifier.padding(start = 50.dp)
+                    )
 
                     val themeModes = ThemeMode.entries
                     val themeShortLabels = themeModes.map { mode ->
@@ -169,7 +172,10 @@ fun SettingsScreen(
                             )
                         }
                     )
-                    HorizontalDivider(color = QingLvColors.DividerLight)
+                    HorizontalDivider(
+                        color = QingLvColors.DividerLight,
+                        modifier = Modifier.padding(start = 50.dp)
+                    )
 
                     val weightUnits = WeightUnit.entries
                     SettingsControlRow(
@@ -193,7 +199,7 @@ fun SettingsScreen(
             }
         }
 
-        // Privacy, Reminders & Data Backup Section
+        // Smart Assistant, Privacy & Reminders Section
         item {
             CleanCard(
                 cornerRadius = 24.dp,
@@ -204,6 +210,7 @@ fun SettingsScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
+                    SettingsGroupLabel("智能与安全")
                     SettingsRow(
                         icon = Icons.Rounded.AutoAwesome,
                         iconBg = QingLvColors.VioletSoft,
@@ -216,17 +223,23 @@ fun SettingsScreen(
                         },
                         onClick = onOpenDeepSeek
                     )
-                    HorizontalDivider(color = QingLvColors.DividerLight)
+                    HorizontalDivider(
+                        color = QingLvColors.DividerLight,
+                        modifier = Modifier.padding(start = 50.dp)
+                    )
 
                     SettingsRow(
                         icon = Icons.Rounded.Lock,
-                        iconBg = QingLvColors.VioletSoft,
-                        iconTint = QingLvColors.VioletPrimary,
+                        iconBg = QingLvColors.PeachSoft,
+                        iconTint = QingLvColors.PeachInk,
                         title = "隐私与安全",
                         subtitle = "指纹 / 设备锁、后台界面遮罩",
                         onClick = onOpenPrivacy
                     )
-                    HorizontalDivider(color = QingLvColors.DividerLight)
+                    HorizontalDivider(
+                        color = QingLvColors.DividerLight,
+                        modifier = Modifier.padding(start = 50.dp)
+                    )
 
                     SettingsRow(
                         icon = Icons.Rounded.NotificationsActive,
@@ -236,8 +249,22 @@ fun SettingsScreen(
                         subtitle = if (activeRemindersCount > 0) "已开启 $activeRemindersCount 项日常提醒" else "称重、饮水与晚间复盘通知",
                         onClick = onOpenReminders
                     )
-                    HorizontalDivider(color = QingLvColors.DividerLight)
+                }
+            }
+        }
 
+        // Data & Backup Section
+        item {
+            CleanCard(
+                cornerRadius = 24.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    SettingsGroupLabel("数据与备份")
                     SettingsRow(
                         icon = Icons.Rounded.Upload,
                         iconBg = QingLvColors.SkySoft,
@@ -246,7 +273,10 @@ fun SettingsScreen(
                         subtitle = "支持明文 JSON 或加密备份文件",
                         onClick = onExportBackup
                     )
-                    HorizontalDivider(color = QingLvColors.DividerLight)
+                    HorizontalDivider(
+                        color = QingLvColors.DividerLight,
+                        modifier = Modifier.padding(start = 50.dp)
+                    )
 
                     SettingsRow(
                         icon = Icons.Rounded.Download,
@@ -256,7 +286,10 @@ fun SettingsScreen(
                         subtitle = "导入前自动预览校验并保留快照",
                         onClick = onImportBackup
                     )
-                    HorizontalDivider(color = QingLvColors.DividerLight)
+                    HorizontalDivider(
+                        color = QingLvColors.DividerLight,
+                        modifier = Modifier.padding(start = 50.dp)
+                    )
 
                     SettingsRow(
                         icon = Icons.Rounded.History,
@@ -308,12 +341,16 @@ fun SettingsScreen(
                             text = "检查新版本",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = QingLvColors.InkPrimary
+                            color = QingLvColors.InkPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "当前版本 v${BuildConfig.VERSION_NAME}",
                             fontSize = 12.sp,
-                            color = QingLvColors.InkMuted
+                            color = QingLvColors.InkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     if (uiState.updateState is UpdateState.Checking) {
@@ -323,12 +360,14 @@ fun SettingsScreen(
                             color = QingLvColors.VioletPrimary
                         )
                     } else {
+                        val isUpToDate = uiState.updateState is UpdateState.UpToDate
                         Text(
-                            text = if (uiState.updateState is UpdateState.UpToDate) "已是最新" else "检查",
+                            text = if (isUpToDate) "已是最新" else "检查",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = QingLvColors.VioletPrimary
+                            color = if (isUpToDate) QingLvColors.MintInk else QingLvColors.VioletPrimary
                         )
+                        Spacer(modifier = Modifier.width(2.dp))
                         Icon(
                             imageVector = Icons.Rounded.ChevronRight,
                             contentDescription = null,
@@ -340,6 +379,19 @@ fun SettingsScreen(
             }
         }
     }
+}
+
+@Composable
+private fun SettingsGroupLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 4.dp, top = 6.dp, bottom = 2.dp),
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = QingLvColors.InkMuted
+    )
 }
 
 @Composable
@@ -377,12 +429,16 @@ private fun SettingsControlRow(
                 text = title,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = QingLvColors.InkPrimary
+                color = QingLvColors.InkPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
                 fontSize = 12.sp,
-                color = QingLvColors.InkMuted
+                color = QingLvColors.InkMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
         Spacer(modifier = Modifier.width(10.dp))
@@ -427,14 +483,19 @@ private fun SettingsRow(
                 text = title,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = QingLvColors.InkPrimary
+                color = QingLvColors.InkPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
                 fontSize = 12.sp,
-                color = QingLvColors.InkMuted
+                color = QingLvColors.InkMuted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
+        Spacer(modifier = Modifier.width(6.dp))
         Icon(
             imageVector = Icons.Rounded.ChevronRight,
             contentDescription = null,
