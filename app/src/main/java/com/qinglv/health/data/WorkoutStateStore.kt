@@ -58,7 +58,7 @@ object WorkoutPlanCodec {
     }
 
     internal fun decodeExercises(arr: JSONArray): List<GuidedExercise> {
-        require(arr.length() in 1..50)
+        require(arr.length() in 1..100)
         return (0 until arr.length()).map { i ->
             val obj = arr.getJSONObject(i)
             GuidedExercise(

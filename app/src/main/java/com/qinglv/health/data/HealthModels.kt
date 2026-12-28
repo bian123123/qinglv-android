@@ -159,7 +159,14 @@ data class GuidedExercise(
     val workSeconds: Int = 40,
     val restSeconds: Int = 15,
     val selected: Boolean = true
-)
+) {
+    val isCustom: Boolean
+        get() = id.startsWith(CUSTOM_ID_PREFIX)
+
+    companion object {
+        const val CUSTOM_ID_PREFIX = "custom_"
+    }
+}
 
 data class WeeklyDaySummary(
     val date: String,
@@ -201,7 +208,15 @@ object HealthPresets {
         GuidedExercise("g7", "开合跳热身", "站立轻跳 · 快速提升心率", WorkoutCategory.CARDIO, 45, 15, false),
         GuidedExercise("g8", "徒手标准深蹲", "双脚与肩同宽 · 重心后坐", WorkoutCategory.STRENGTH, 45, 15, false),
         GuidedExercise("g9", "高抬腿燃脂", "原地交替提膝 · 保持节奏", WorkoutCategory.CARDIO, 35, 15, false),
-        GuidedExercise("g10", "肩颈绕环舒缓", "站立放松 · 缓解久坐僵硬", WorkoutCategory.STRETCH, 30, 10, false)
+        GuidedExercise("g10", "肩颈绕环舒缓", "站立放松 · 缓解久坐僵硬", WorkoutCategory.STRETCH, 30, 10, false),
+        GuidedExercise("g11", "标准俯卧撑", "双手略宽于肩 · 胸口贴近地面", WorkoutCategory.STRENGTH, 40, 15, false),
+        GuidedExercise("g12", "经典卷腹", "仰卧屈膝 · 呼气卷起上背", WorkoutCategory.STRENGTH, 40, 15, false),
+        GuidedExercise("g13", "交替箭步蹲", "迈步下蹲 · 保持躯干挺直", WorkoutCategory.STRENGTH, 45, 15, false),
+        GuidedExercise("g14", "靠墙静蹲", "背部贴墙 · 大腿与地面平行", WorkoutCategory.STRENGTH, 45, 15, false),
+        GuidedExercise("g15", "登山跑燃脂", "俯撑交替提膝 · 稳定核心", WorkoutCategory.CARDIO, 35, 15, false),
+        GuidedExercise("g16", "波比跳", "下蹲后撑再起跳 · 全身燃脂", WorkoutCategory.CARDIO, 30, 20, false),
+        GuidedExercise("g17", "原地跳绳", "前脚掌轻盈落地 · 保持节奏", WorkoutCategory.CARDIO, 60, 15, false),
+        GuidedExercise("g18", "原地快走踏步", "自然摆臂 · 轻松保持步频", WorkoutCategory.WALK, 60, 10, false)
     )
 
     val defaultReminders = listOf(

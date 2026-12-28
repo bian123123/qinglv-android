@@ -15,6 +15,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.HorizontalDivider
@@ -40,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,6 +68,8 @@ import com.qinglv.health.ui.components.ExercisePoseBadge
 import com.qinglv.health.ui.components.PrimaryLimeButton
 import com.qinglv.health.ui.components.QingLvBottomSheet
 import com.qinglv.health.ui.components.QingLvMotion
+import com.qinglv.health.ui.components.SoftChip
+import com.qinglv.health.ui.components.SoftInputField
 import com.qinglv.health.ui.components.SoftSecondaryButton
 import com.qinglv.health.ui.components.bounceClickable
 import com.qinglv.health.ui.theme.QingLvColors
@@ -153,8 +159,11 @@ internal fun GuidedExerciseListCard(
         ) { filterIdx ->
             val filterKey = filterKeys.getOrElse(filterIdx) { "ALL" }
             val exercises = remember(allExercises, filterKey) {
-                if (filterKey == "ALL") allExercises
-                else allExercises.filter { it.category.name == filterKey }
+                when (filterKey) {
+                    "ALL" -> allExercises
+                    "CUSTOM" -> allExercises.filter { it.isCustom }
+                    else -> allExercises.filter { it.category.name == filterKey }
+                }
             }
             if (exercises.isEmpty()) {
                 Box(
@@ -164,7 +173,7 @@ internal fun GuidedExerciseListCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "该分类下暂无训练动作",
+                        text = if (filterKey == "CUSTOM") "还没有自定义动作，点上方「+ 自定义」添加" else "该分类下暂无训练动作",
                         fontSize = 13.sp,
                         color = QingLvColors.InkMuted
                     )
@@ -241,14 +250,35 @@ private fun GuidedExerciseRow(
         )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = exercise.title,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (selected) QingLvColors.InkPrimary else QingLvColors.InkSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = exercise.title,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (selected) QingLvColors.InkPrimary else QingLvColors.InkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (exercise.isCustom) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(QingLvColors.VioletSoft)
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            text = "自定义",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = QingLvColors.VioletPrimary
+                        )
+                    }
+                }
+            }
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = "${guidedCategoryShortLabel(exercise.category)} · ${exercise.posture}",
@@ -545,5 +575,169 @@ private fun GuidedStepButton(
         )
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun CustomGuidedExerciseSheet(
+    editing: GuidedExercise?,
+    onDismiss: () -> Unit,
+    onSave: (title: String, posture: String, category: WorkoutCategory, workSeconds: Int, restSeconds: Int) -> Unit,
+    onDelete: (() -> Unit)? = null
+) {
+    var title by remember(editing?.id) { mutableStateOf(editing?.title.orEmpty()) }
+    var posture by remember(editing?.id) { mutableStateOf(editing?.posture.orEmpty()) }
+    var category by remember(editing?.id) { mutableStateOf(editing?.category ?: WorkoutCategory.STRENGTH) }
+    var workSeconds by remember(editing?.id) { mutableIntStateOf(editing?.workSeconds ?: 40) }
+    var restSeconds by remember(editing?.id) { mutableIntStateOf(editing?.restSeconds ?: 15) }
+
+    QingLvBottomSheet(
+        onDismissRequest = onDismiss,
+        contentHorizontalPadding = 20.dp
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (editing == null) "新建自定义动作" else "编辑自定义动作",
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = QingLvColors.InkPrimary
+                )
+                Text(
+                    text = "加入跟练清单后可自由勾选、计时与保存计划",
+                    fontSize = 12.sp,
+                    color = QingLvColors.InkMuted
+                )
+            }
+            Text(
+                text = "取消",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = QingLvColors.InkMuted,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .bounceClickable(pressedScale = 0.94f, onClick = onDismiss)
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        SoftInputField(
+            value = title,
+            onValueChange = { title = it.take(40) },
+            label = "动作名称",
+            placeholder = "如：哑铃推举、俄罗斯转体、跳绳"
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        SoftInputField(
+            value = posture,
+            onValueChange = { posture = it.take(120) },
+            label = "动作要领（可选）",
+            placeholder = "如：收紧核心 · 匀速控制下放"
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Text(
+            text = "运动分类",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = QingLvColors.InkMuted,
+            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            WorkoutCategory.entries.forEach { cat ->
+                SoftChip(
+                    label = "${cat.label} · ${cat.kcalPerMin}千卡/分",
+                    selected = cat == category,
+                    onClick = { category = cat }
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        GuidedDurationSection(
+            title = "默认训练时长",
+            seconds = workSeconds,
+            accent = QingLvColors.VioletPrimary,
+            presets = listOf(20, 30, 40, 45, 60, 90),
+            min = 15,
+            max = 180,
+            onChange = { workSeconds = it }
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        GuidedDurationSection(
+            title = "默认休息时长",
+            seconds = restSeconds,
+            accent = QingLvColors.SkyInk,
+            presets = listOf(5, 10, 15, 20, 30, 45),
+            min = 5,
+            max = 60,
+            onChange = { restSeconds = it }
+        )
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (editing != null && onDelete != null) {
+                Box(
+                    modifier = Modifier
+                        .height(50.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(QingLvColors.PeachSoft)
+                        .bounceClickable(pressedScale = 0.95f, onClick = onDelete)
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "删除动作",
+                            tint = QingLvColors.PeachInk,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "删除",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = QingLvColors.PeachInk
+                        )
+                    }
+                }
+            }
+            Box(modifier = Modifier.weight(1f)) {
+                PrimaryLimeButton(
+                    text = if (editing == null) "添加到动作清单" else "保存修改",
+                    enabled = title.isNotBlank(),
+                    onClick = {
+                        onSave(title.trim(), posture.trim(), category, workSeconds, restSeconds)
+                        onDismiss()
+                    }
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+    }
+}
+
 
 

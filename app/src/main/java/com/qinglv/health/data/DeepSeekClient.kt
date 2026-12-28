@@ -97,6 +97,51 @@ data class AiWorkoutPlanSuggestion(
     val items: List<AiGuidedExerciseItem>
 )
 
+sealed interface AiQuickLogTask {
+    val id: String
+    val date: java.time.LocalDate
+
+    data class Meal(
+        override val id: String,
+        override val date: java.time.LocalDate,
+        val mealType: MealType,
+        val name: String,
+        val calories: Int,
+        val proteinG: Int,
+        val carbsG: Int,
+        val fatG: Int,
+        val note: String = ""
+    ) : AiQuickLogTask
+
+    data class Workout(
+        override val id: String,
+        override val date: java.time.LocalDate,
+        val title: String,
+        val category: WorkoutCategory,
+        val durationMinutes: Int,
+        val caloriesBurned: Int,
+        val note: String = ""
+    ) : AiQuickLogTask
+
+    data class Weight(
+        override val id: String,
+        override val date: java.time.LocalDate,
+        val weightKg: Float,
+        val note: String = ""
+    ) : AiQuickLogTask
+
+    data class Water(
+        override val id: String,
+        override val date: java.time.LocalDate,
+        val cups: Int
+    ) : AiQuickLogTask
+}
+
+data class AiQuickLogResult(
+    val summary: String,
+    val tasks: List<AiQuickLogTask>
+)
+
 object DeepSeekClient {
     private const val CONNECT_TIMEOUT_MS = 12_000
     private const val READ_TIMEOUT_MS = 45_000
@@ -464,6 +509,204 @@ JSON 字段如下：
         val planName = obj.optString("planName", "AI 定制跟练").trim().ifBlank { "AI 定制跟练" }.take(16)
         val summary = obj.optString("summary", "").trim().take(80)
         return AiWorkoutPlanSuggestion(planName = planName, summary = summary, items = items)
+    }
+
+    private const val QUICK_LOG_PROMPT = """你是轻律健康 App 的全能自然语言记账助手。用户会用口语描述饮食、运动、体重或饮水（可能一句话包含多项内容）。
+请拆解为结构化记录任务数组，并按常见中国饮食份量和常规代谢当量进行合理估算。
+严格只返回一个 JSON 对象，不要包含任何多余文字或 Markdown 代码块：
+{
+  "summary": "简短总结识别结果（最多36字）",
+  "tasks": [
+    {
+      "type": "MEAL",
+      "dateOffset": 0,
+      "mealType": "BREAKFAST|LUNCH|DINNER|SNACK",
+      "name": "简短食物名称（最多18字）",
+      "calories": 整数热量(kcal),
+      "proteinG": 整数蛋白(g),
+      "carbsG": 整数碳水(g),
+      "fatG": 整数脂肪(g),
+      "note": "简短份量假设（最多30字）"
+    },
+    {
+      "type": "WORKOUT",
+      "dateOffset": 0,
+      "title": "简短运动名称（最多14字）",
+      "category": "CARDIO|STRENGTH|STRETCH|WALK",
+      "durationMinutes": 整数分钟(1~600),
+      "caloriesBurned": 整数消耗热量(kcal),
+      "note": "简短说明（最多30字）"
+    },
+    {
+      "type": "WEIGHT",
+      "dateOffset": 0,
+      "weightKg": 浮点数千克(若是斤请除以2换算为kg),
+      "note": "如：晨起空腹称重"
+    },
+    {
+      "type": "WATER",
+      "dateOffset": 0,
+      "cups": 整数杯数(1杯约250ml, 1~15)
+    }
+  ]
+}
+规则：
+1. 若用户提到多种食物（例如“一个面包和一杯牛奶”），拆成多条 MEAL 任务，便于用户单独勾选。
+2. dateOffset：0=默认/今天，-1=昨天，-2=前天，范围 -30 到 0。
+3. 只输出用户实际提到的记录类型，不要凭空编造。"""
+
+    suspend fun parseQuickLog(
+        target: ResolvedAiTarget,
+        input: String,
+        defaultDate: java.time.LocalDate,
+        defaultMealType: MealType,
+        userWeightKg: Float? = null
+    ): Result<AiQuickLogResult> = withContext(Dispatchers.IO) {
+        val key = target.apiKey.trim()
+        val text = input.trim()
+        if (key.isEmpty()) return@withContext Result.failure(IllegalStateException("请先在设置 → AI 辅助中配置 API Key"))
+        if (text.isEmpty()) return@withContext Result.failure(IllegalArgumentException("请输入想记录的内容"))
+
+        val effectiveEndpoint = resolveChatCompletionsEndpoint(target.endpoint)
+        val effectiveModel = target.modelId.ifBlank { DeepSeekSettings.DEFAULT_MODEL }
+        val effectiveMaxTokens = target.maxTokens.coerceIn(512, 16384)
+        val effectiveReadTimeoutMs = (target.timeoutSeconds.coerceIn(10, 180)) * 1000
+        val shouldDisableThinking = target.disableThinking || effectiveModel.contains("flash", ignoreCase = true)
+
+        val userPrompt = buildString {
+            appendLine("当前默认日期：$defaultDate")
+            appendLine("当前默认餐次：${defaultMealType.name}（${defaultMealType.label}）")
+            if (userWeightKg != null && userWeightKg in 20f..300f) {
+                appendLine("用户当前体重：${"%.1f".format(userWeightKg)} kg")
+            }
+            append("用户输入：").append(text)
+        }
+
+        fun buildPayload(useJsonMode: Boolean): String = JSONObject().apply {
+            put("model", effectiveModel)
+            if (shouldDisableThinking) {
+                put("reasoning_effort", "none")
+            } else {
+                put("temperature", target.temperature.coerceIn(0f, 1f).toDouble())
+            }
+            put("max_tokens", effectiveMaxTokens)
+            if (useJsonMode) {
+                put("response_format", JSONObject().put("type", "json_object"))
+            }
+            put(
+                "messages",
+                JSONArray().apply {
+                    put(JSONObject().put("role", "system").put("content", QUICK_LOG_PROMPT))
+                    put(JSONObject().put("role", "user").put("content", userPrompt))
+                }
+            )
+        }.toString()
+
+        runCatching {
+            val firstRaw = postJson(effectiveEndpoint, key, buildPayload(useJsonMode = true), effectiveReadTimeoutMs)
+            try {
+                parseQuickLogResponse(firstRaw, defaultDate, defaultMealType)
+            } catch (_: EmptyContentException) {
+                val retryRaw = postJson(effectiveEndpoint, key, buildPayload(useJsonMode = false), effectiveReadTimeoutMs)
+                parseQuickLogResponse(retryRaw, defaultDate, defaultMealType)
+            }
+        }.recoverCatching { throwable ->
+            throw IllegalStateException(friendlyErrorMessage(throwable, target.providerName), throwable)
+        }
+    }
+
+    internal fun parseQuickLogResponse(
+        rawCompletionJson: String,
+        defaultDate: java.time.LocalDate,
+        defaultMealType: MealType
+    ): AiQuickLogResult {
+        val obj = extractCompletionJsonObject(rawCompletionJson)
+        val arr = obj.optJSONArray("tasks")
+            ?: throw EmptyContentException("未能识别出可记录的健康内容，请换个说法重试")
+        val today = java.time.LocalDate.now()
+        val tasks = buildList {
+            for (i in 0 until arr.length().coerceAtMost(20)) {
+                val item = arr.optJSONObject(i) ?: continue
+                val type = item.optString("type", "").trim().uppercase()
+                val offset = item.optDouble("dateOffset", 0.0).toInt().coerceIn(-30, 0)
+                val targetDate = defaultDate.plusDays(offset.toLong()).let { d ->
+                    if (d.isAfter(today)) today else d
+                }
+                val taskId = "task_${i}_${type}"
+                when (type) {
+                    "MEAL" -> {
+                        val name = item.optString("name", "").trim().take(24)
+                        val kcal = item.optDouble("calories", 0.0).toInt().coerceIn(0, 5000)
+                        if (name.isBlank() || kcal <= 0) continue
+                        val mealRaw = item.optString("mealType", defaultMealType.name).trim().uppercase()
+                        val mealType = MealType.entries.firstOrNull { it.name == mealRaw } ?: defaultMealType
+                        add(
+                            AiQuickLogTask.Meal(
+                                id = taskId,
+                                date = targetDate,
+                                mealType = mealType,
+                                name = name,
+                                calories = kcal,
+                                proteinG = item.optDouble("proteinG", 0.0).toInt().coerceIn(0, 300),
+                                carbsG = item.optDouble("carbsG", 0.0).toInt().coerceIn(0, 600),
+                                fatG = item.optDouble("fatG", 0.0).toInt().coerceIn(0, 300),
+                                note = item.optString("note", "").trim().take(60)
+                            )
+                        )
+                    }
+                    "WORKOUT" -> {
+                        val title = item.optString("title", "").trim().take(20)
+                        if (title.isBlank()) continue
+                        val catRaw = item.optString("category", "CARDIO").trim().uppercase()
+                        val category = WorkoutCategory.entries.firstOrNull { it.name == catRaw } ?: WorkoutCategory.CARDIO
+                        val rawMins = item.optDouble("durationMinutes", 0.0).toInt().coerceIn(0, 600)
+                        val rawKcal = item.optDouble("caloriesBurned", 0.0).toInt().coerceIn(0, 5000)
+                        if (rawMins <= 0 && rawKcal <= 0) continue
+                        val mins = if (rawMins > 0) rawMins else (rawKcal / category.kcalPerMin.coerceAtLeast(1)).coerceIn(5, 180)
+                        val kcal = if (rawKcal > 0) rawKcal else (mins * category.kcalPerMin).coerceIn(1, 5000)
+                        add(
+                            AiQuickLogTask.Workout(
+                                id = taskId,
+                                date = targetDate,
+                                title = title,
+                                category = category,
+                                durationMinutes = mins,
+                                caloriesBurned = kcal,
+                                note = item.optString("note", "").trim().take(60)
+                            )
+                        )
+                    }
+                    "WEIGHT" -> {
+                        val kg = item.optDouble("weightKg", 0.0).toFloat()
+                        if (!kg.isFinite() || kg !in 20f..300f) continue
+                        add(
+                            AiQuickLogTask.Weight(
+                                id = taskId,
+                                date = targetDate,
+                                weightKg = kg,
+                                note = item.optString("note", "").trim().take(60).ifBlank { "AI 速记称重" }
+                            )
+                        )
+                    }
+                    "WATER" -> {
+                        val cups = item.optDouble("cups", 0.0).toInt().coerceIn(1, 15)
+                        if (cups <= 0) continue
+                        add(
+                            AiQuickLogTask.Water(
+                                id = taskId,
+                                date = targetDate,
+                                cups = cups
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        if (tasks.isEmpty()) {
+            throw EmptyContentException("未能识别出有效的饮食、运动、体重或饮水记录，请描述更具体一些")
+        }
+        val summary = obj.optString("summary", "").trim().ifBlank { "已为你识别 ${tasks.size} 项待记录内容" }.take(60)
+        return AiQuickLogResult(summary = summary, tasks = tasks)
     }
 
     private fun roundTo5(seconds: Int): Int = ((seconds + 2) / 5) * 5

@@ -65,6 +65,9 @@ fun WorkoutScreen(
     onAdjustGuidedDuration: (String, Int, Int) -> Unit,
     onSetAllGuidedSelected: (Boolean, Set<String>?) -> Unit = { _, _ -> },
     onApplyGuidedDurationToSelected: (Int, Int, String?) -> Unit = { _, _, _ -> },
+    onAddCustomGuidedExercise: (String, String, WorkoutCategory, Int, Int) -> Boolean = { _, _, _, _, _ -> false },
+    onUpdateCustomGuidedExercise: (String, String, String, WorkoutCategory, Int, Int) -> Boolean = { _, _, _, _, _, _ -> false },
+    onDeleteCustomGuidedExercise: (String) -> Unit = {},
     onStartGuidedSession: () -> Unit,
     onTogglePauseGuided: () -> Unit,
     onSkipGuidedPhase: () -> Unit,
@@ -93,6 +96,8 @@ fun WorkoutScreen(
     var historyExpanded by rememberSaveable { mutableStateOf(false) }
     var historyLimit by remember { mutableIntStateOf(15) }
     var editingGuidedId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showCreateCustomGuided by remember { mutableStateOf(false) }
+    var deletingCustomExercise by remember { mutableStateOf<com.qinglv.health.data.GuidedExercise?>(null) }
     var guidedCategoryFilter by rememberSaveable { mutableStateOf("ALL") }
 
     LaunchedEffect(uiState.timerHasSession, uiState.guidedSession.isActive) {
@@ -194,6 +199,7 @@ fun WorkoutScreen(
                             onDeletePlan = { deletingPlan = it },
                             onToggleExercise = { onToggleGuidedExercise(it) },
                             onEditExercise = { editingGuidedId = it },
+                            onAddCustomExercise = { showCreateCustomGuided = true },
                             onSetAllSelected = onSetAllGuidedSelected
                         )
 
@@ -292,14 +298,60 @@ fun WorkoutScreen(
 
     editingGuidedExercise?.let { exercise ->
         key(exercise.id) {
-            GuidedExerciseEditorSheet(
-                exercise = exercise,
-                selectedCount = uiState.selectedGuidedCount,
-                onDismiss = { editingGuidedId = null },
-                onSave = { work, rest -> onAdjustGuidedDuration(exercise.id, work, rest) },
-                onApplyToSelected = { work, rest ->
-                    onApplyGuidedDurationToSelected(work, rest, exercise.id)
-                }
+            if (exercise.isCustom) {
+                CustomGuidedExerciseSheet(
+                    editing = exercise,
+                    onDismiss = { editingGuidedId = null },
+                    onSave = { title, posture, category, work, rest ->
+                        val ok = onUpdateCustomGuidedExercise(exercise.id, title, posture, category, work, rest)
+                        if (ok) onShowMessage("已更新自定义动作「$title」")
+                    },
+                    onDelete = {
+                        editingGuidedId = null
+                        deletingCustomExercise = exercise
+                    }
+                )
+            } else {
+                GuidedExerciseEditorSheet(
+                    exercise = exercise,
+                    selectedCount = uiState.selectedGuidedCount,
+                    onDismiss = { editingGuidedId = null },
+                    onSave = { work, rest -> onAdjustGuidedDuration(exercise.id, work, rest) },
+                    onApplyToSelected = { work, rest ->
+                        onApplyGuidedDurationToSelected(work, rest, exercise.id)
+                    }
+                )
+            }
+        }
+    }
+
+    if (showCreateCustomGuided) {
+        CustomGuidedExerciseSheet(
+            editing = null,
+            onDismiss = { showCreateCustomGuided = false },
+            onSave = { title, posture, category, work, rest ->
+                val ok = onAddCustomGuidedExercise(title, posture, category, work, rest)
+                onShowMessage(if (ok) "已添加自定义动作「$title」" else "添加失败，自定义动作已达上限")
+            }
+        )
+    }
+
+    deletingCustomExercise?.let { ex ->
+        QingLvDialog(
+            onDismissRequest = { deletingCustomExercise = null },
+            title = "删除自定义动作？",
+            confirmText = "删除",
+            confirmDestructive = true,
+            onConfirm = {
+                onDeleteCustomGuidedExercise(ex.id)
+                onShowMessage("已删除自定义动作「${ex.title}」")
+                deletingCustomExercise = null
+            }
+        ) {
+            Text(
+                text = "将从动作清单中移除「${ex.title}」，已保存的计划和历史运动记录不受影响。",
+                fontSize = 14.sp,
+                color = QingLvColors.InkSecondary
             )
         }
     }
@@ -415,15 +467,34 @@ private fun GuidedReadyContent(
     onDeletePlan: (WorkoutPlan) -> Unit,
     onToggleExercise: (String) -> Unit,
     onEditExercise: (String) -> Unit,
+    onAddCustomExercise: () -> Unit,
     onSetAllSelected: (Boolean, Set<String>?) -> Unit
 ) {
     val exercises = uiState.guidedExercises
+    val hasCustom = remember(exercises) { exercises.any { it.isCustom } }
     val categories = remember(exercises) { exercises.map { it.category }.distinct() }
-    val filterKeys = remember(categories) { listOf("ALL") + categories.map { it.name } }
-    val filterLabels = remember(categories) { listOf("全部") + categories.map { guidedCategoryShortLabel(it) } }
+    val filterKeys = remember(categories, hasCustom) {
+        buildList {
+            add("ALL")
+            if (hasCustom) add("CUSTOM")
+            addAll(categories.map { it.name })
+        }
+    }
+    val filterLabels = remember(categories, hasCustom) {
+        buildList {
+            add("全部")
+            if (hasCustom) add("自定义")
+            addAll(categories.map { guidedCategoryShortLabel(it) })
+        }
+    }
     val selectedFilterIndex = filterKeys.indexOf(categoryFilter).coerceAtLeast(0)
-    val visibleExercises = remember(exercises, categoryFilter) {
-        if (categoryFilter == "ALL") exercises else exercises.filter { it.category.name == categoryFilter }
+    val effectiveFilterKey = filterKeys.getOrElse(selectedFilterIndex) { "ALL" }
+    val visibleExercises = remember(exercises, effectiveFilterKey) {
+        when (effectiveFilterKey) {
+            "ALL" -> exercises
+            "CUSTOM" -> exercises.filter { it.isCustom }
+            else -> exercises.filter { it.category.name == effectiveFilterKey }
+        }
     }
     val visibleIds = remember(visibleExercises) { visibleExercises.mapTo(HashSet()) { it.id } }
     val allVisibleSelected = visibleExercises.isNotEmpty() && visibleExercises.all { it.selected }
@@ -461,16 +532,30 @@ private fun GuidedReadyContent(
             subtitle = "已选 ${uiState.selectedGuidedCount}/${exercises.size} · 点时长可单独调整",
             modifier = Modifier.padding(top = 4.dp)
         ) {
-            SoftTextAction(
-                text = if (allVisibleSelected) "清空" else "全选",
-                enabled = visibleExercises.isNotEmpty(),
-                containerColor = QingLvColors.VioletSoft,
-                contentColor = QingLvColors.VioletPrimary,
-                fontSize = 12.sp,
-                horizontalPadding = 12.dp,
-                verticalPadding = 6.dp,
-                onClick = { onSetAllSelected(!allVisibleSelected, visibleIds) }
-            )
+            androidx.compose.foundation.layout.Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SoftTextAction(
+                    text = "+ 自定义",
+                    containerColor = QingLvColors.InputSurface,
+                    contentColor = QingLvColors.InkPrimary,
+                    fontSize = 12.sp,
+                    horizontalPadding = 10.dp,
+                    verticalPadding = 6.dp,
+                    onClick = onAddCustomExercise
+                )
+                SoftTextAction(
+                    text = if (allVisibleSelected) "清空" else "全选",
+                    enabled = visibleExercises.isNotEmpty(),
+                    containerColor = QingLvColors.VioletSoft,
+                    contentColor = QingLvColors.VioletPrimary,
+                    fontSize = 12.sp,
+                    horizontalPadding = 12.dp,
+                    verticalPadding = 6.dp,
+                    onClick = { onSetAllSelected(!allVisibleSelected, visibleIds) }
+                )
+            }
         }
 
         if (filterKeys.size > 2) {

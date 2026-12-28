@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -47,6 +48,7 @@ import dev.chrisbanes.haze.haze
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -535,6 +537,9 @@ internal fun QingLvMainContent(
                                     onAdjustGuidedDuration = viewModel::adjustGuidedExerciseDurations,
                                     onSetAllGuidedSelected = viewModel::setAllGuidedSelected,
                                     onApplyGuidedDurationToSelected = viewModel::applyGuidedDurationToSelected,
+                                    onAddCustomGuidedExercise = viewModel::addCustomGuidedExercise,
+                                    onUpdateCustomGuidedExercise = viewModel::updateCustomGuidedExercise,
+                                    onDeleteCustomGuidedExercise = viewModel::deleteCustomGuidedExercise,
                                     onStartGuidedSession = {
                                         ensureNotificationPermission()
                                         viewModel.startGuidedSession { msg -> showInfoSnackbar(msg) }
@@ -629,12 +634,61 @@ internal fun QingLvMainContent(
             }
         }
 
-        // Bottom overlay: floating Gaussian-blurred capsule tab bar + smooth content-wrapped toast
+        // Bottom overlay: floating AI quick-log pill + Gaussian-blurred capsule tab bar + toast
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
         ) {
+            AnimatedVisibility(
+                visible = !inSecondaryPage && !(showGuidedPlayer && uiState.guidedSession.isActive),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 20.dp, bottom = 84.dp),
+                enter = fadeIn(tween(220, easing = FastOutSlowInEasing)) +
+                    slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 2 },
+                exit = fadeOut(tween(150, easing = FastOutSlowInEasing)) +
+                    slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { it / 2 }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .height(42.dp)
+                        .shadow(
+                            elevation = 8.dp,
+                            shape = RoundedCornerShape(50),
+                            ambientColor = Color(0xFF2D2742).copy(alpha = 0.22f),
+                            spotColor = Color(0xFF2D2742).copy(alpha = 0.28f)
+                        )
+                        .clip(RoundedCornerShape(50))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(QingLvColors.PlumHeroStart, QingLvColors.PlumHeroEnd)
+                            )
+                        )
+                        .border(0.8.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(50))
+                        .bounceClickable(pressedScale = 0.93f) {
+                            activeSheet = ActiveSheet.GlobalAiQuickLog(uiState.selectedDate)
+                        }
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = androidx.compose.material.icons.Icons.Rounded.AutoAwesome,
+                        contentDescription = "AI 全局速记",
+                        tint = QingLvColors.LimeAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "AI 速记",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+            }
+
             AnimatedVisibility(
                 visible = !inSecondaryPage,
                 modifier = Modifier

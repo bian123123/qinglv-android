@@ -160,6 +160,53 @@ internal fun QingLvSheetHost(
             onDismiss = { onActiveSheetChange(ActiveSheet.None) }
         )
 
+        is ActiveSheet.GlobalAiQuickLog -> com.qinglv.health.ui.components.GlobalAiQuickLogSheet(
+            defaultDate = sheet.recordDate,
+            userWeightKg = uiState.latestWeightKg,
+            weightUnit = uiState.weightUnit,
+            onCommitTasks = { tasks ->
+                tasks.forEach { task ->
+                    when (task) {
+                        is com.qinglv.health.data.AiQuickLogTask.Meal -> viewModel.addMealForDate(
+                            date = task.date,
+                            mealType = task.mealType,
+                            name = task.name,
+                            calories = task.calories,
+                            proteinG = task.proteinG,
+                            carbsG = task.carbsG,
+                            fatG = task.fatG
+                        )
+                        is com.qinglv.health.data.AiQuickLogTask.Workout -> viewModel.addWorkoutForDate(
+                            date = task.date,
+                            title = task.title,
+                            category = task.category,
+                            durationMinutes = task.durationMinutes,
+                            caloriesBurned = task.caloriesBurned,
+                            note = task.note
+                        )
+                        is com.qinglv.health.data.AiQuickLogTask.Weight -> viewModel.addWeight(
+                            weightKg = task.weightKg,
+                            note = task.note,
+                            date = task.date
+                        )
+                        is com.qinglv.health.data.AiQuickLogTask.Water -> onAdjustWater(
+                            task.date,
+                            task.cups,
+                            false
+                        )
+                    }
+                }
+                if (tasks.isNotEmpty()) {
+                    onShowMessage("AI 速记已保存 ${tasks.size} 项记录")
+                }
+            },
+            onOpenSettings = {
+                onActiveSheetChange(ActiveSheet.None)
+                onOpenAiSettings()
+            },
+            onDismiss = { onActiveSheetChange(ActiveSheet.None) }
+        )
+
         is ActiveSheet.DailyStatusEditor -> DailyStatusSheet(
             currentStatus = if (uiState.dayStatus.date == sheet.recordDate.toString()) uiState.dayStatus
                 else uiState.allDailyStatuses.firstOrNull { it.date == sheet.recordDate.toString() }

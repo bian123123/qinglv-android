@@ -310,7 +310,7 @@ private fun TodayHeader(state: HealthUiState, onJumpToToday: () -> Unit, onOpenP
         Spacer(Modifier.width(6.dp))
         if (today) {
             Box(
-                Modifier.size(76.dp).clip(CircleShape)
+                Modifier.size(56.dp).clip(CircleShape)
                     .semantics { contentDescription = "打开个人资料" }
                     .bounceClickable(onClick = onOpenProfile),
                 contentAlignment = Alignment.Center
@@ -329,7 +329,7 @@ private fun TodayHeader(state: HealthUiState, onJumpToToday: () -> Unit, onOpenP
                         state.anyTimerRunning || state.dayWorkouts.isNotEmpty() -> CharacterPose.Workout
                         else -> CharacterPose.Stretch
                     }
-                    QingLvCharacter(Modifier.size(66.dp), pose = pose)
+                    QingLvCharacter(Modifier.size(48.dp), pose = pose)
                 }
             }
         } else {

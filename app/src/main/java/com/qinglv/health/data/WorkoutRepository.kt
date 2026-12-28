@@ -151,6 +151,7 @@ data class GuidedDraft(
 
 private const val WORKOUT_DRAFT_PREFS = "qinglv_workout_draft"
 private const val KEY_GUIDED_DRAFT = "guided_draft_json"
+private const val KEY_CUSTOM_GUIDED_EXERCISES = "custom_guided_exercises_json"
 
 fun HealthRepository.getGuidedDraft(): GuidedDraft? = runCatching {
     val prefs = appContext.getSharedPreferences(WORKOUT_DRAFT_PREFS, Context.MODE_PRIVATE)
@@ -170,5 +171,21 @@ fun HealthRepository.saveGuidedDraft(exercises: List<GuidedExercise>, activePlan
         prefs.edit().putString(KEY_GUIDED_DRAFT, obj.toString()).apply()
     }
 }
+
+fun HealthRepository.getCustomGuidedExercises(): List<GuidedExercise> = runCatching {
+    val prefs = appContext.getSharedPreferences(WORKOUT_DRAFT_PREFS, Context.MODE_PRIVATE)
+    val raw = prefs.getString(KEY_CUSTOM_GUIDED_EXERCISES, null) ?: return emptyList()
+    val arr = org.json.JSONArray(raw)
+    if (arr.length() == 0) emptyList() else WorkoutPlanCodec.decodeExercises(arr)
+}.getOrDefault(emptyList())
+
+fun HealthRepository.saveCustomGuidedExercises(exercises: List<GuidedExercise>): Boolean = runCatching {
+    val prefs = appContext.getSharedPreferences(WORKOUT_DRAFT_PREFS, Context.MODE_PRIVATE)
+    val customOnly = exercises.filter { it.isCustom }.take(50)
+    prefs.edit()
+        .putString(KEY_CUSTOM_GUIDED_EXERCISES, WorkoutPlanCodec.encodeExercises(customOnly).toString())
+        .apply()
+    true
+}.getOrDefault(false)
 
 // --- Favorite Foods ---

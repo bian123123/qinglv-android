@@ -52,6 +52,7 @@ sealed interface ActiveSheet {
     data class AiMealEstimate(val initialMealType: MealType = MealType.LUNCH, val recordDate: LocalDate = LocalDate.now()) : ActiveSheet
     data object AiWorkoutPlan : ActiveSheet
     data class AiWorkoutEstimate(val recordDate: LocalDate = LocalDate.now()) : ActiveSheet
+    data class GlobalAiQuickLog(val recordDate: LocalDate = LocalDate.now()) : ActiveSheet
     data class DailyStatusEditor(val recordDate: LocalDate) : ActiveSheet
     data object RemindersManager : ActiveSheet
     data object ProfileEditor : ActiveSheet

@@ -641,11 +641,83 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         persistGuidedDraft()
     }
 
+    fun addCustomGuidedExercise(
+        title: String,
+        posture: String,
+        category: WorkoutCategory,
+        workSeconds: Int,
+        restSeconds: Int
+    ): Boolean {
+        val trimmedTitle = title.trim().take(40)
+        if (trimmedTitle.isBlank() || workoutRuntime.state.value?.mode == WorkoutTimerMode.GUIDED) return false
+        val currentCustomCount = _uiState.value.guidedExercises.count { it.isCustom }
+        if (currentCustomCount >= 50) return false
+        val exercise = GuidedExercise(
+            id = "${GuidedExercise.CUSTOM_ID_PREFIX}${java.util.UUID.randomUUID().toString().take(8)}",
+            title = trimmedTitle,
+            posture = posture.trim().take(120).ifBlank { "自定义动作 · 注意呼吸与发力节奏" },
+            category = category,
+            workSeconds = workSeconds.coerceIn(15, 180),
+            restSeconds = restSeconds.coerceIn(5, 60),
+            selected = true
+        )
+        _uiState.update { state ->
+            state.copy(guidedExercises = listOf(exercise) + state.guidedExercises)
+        }
+        persistGuidedCatalogAndDraft()
+        return true
+    }
+
+    fun updateCustomGuidedExercise(
+        id: String,
+        title: String,
+        posture: String,
+        category: WorkoutCategory,
+        workSeconds: Int,
+        restSeconds: Int
+    ): Boolean {
+        val trimmedTitle = title.trim().take(40)
+        if (!id.startsWith(GuidedExercise.CUSTOM_ID_PREFIX) || trimmedTitle.isBlank() ||
+            workoutRuntime.state.value?.mode == WorkoutTimerMode.GUIDED) return false
+        _uiState.update { state ->
+            state.copy(guidedExercises = state.guidedExercises.map { ex ->
+                if (ex.id == id) ex.copy(
+                    title = trimmedTitle,
+                    posture = posture.trim().take(120).ifBlank { "自定义动作 · 注意呼吸与发力节奏" },
+                    category = category,
+                    workSeconds = workSeconds.coerceIn(15, 180),
+                    restSeconds = restSeconds.coerceIn(5, 60)
+                ) else ex
+            })
+        }
+        persistGuidedCatalogAndDraft()
+        return true
+    }
+
+    fun deleteCustomGuidedExercise(id: String) {
+        if (!id.startsWith(GuidedExercise.CUSTOM_ID_PREFIX) ||
+            workoutRuntime.state.value?.mode == WorkoutTimerMode.GUIDED) return
+        _uiState.update { state ->
+            state.copy(guidedExercises = state.guidedExercises.filterNot { it.id == id })
+        }
+        persistGuidedCatalogAndDraft()
+    }
+
     private fun persistGuidedDraft() {
         val snap = _uiState.value
         val exercises = snap.guidedExercises
         val planId = snap.activeWorkoutPlanId
         viewModelScope.launch(dataDispatcher) {
+            repository.saveGuidedDraft(exercises, planId)
+        }
+    }
+
+    private fun persistGuidedCatalogAndDraft() {
+        val snap = _uiState.value
+        val exercises = snap.guidedExercises
+        val planId = snap.activeWorkoutPlanId
+        viewModelScope.launch(dataDispatcher) {
+            repository.saveCustomGuidedExercises(exercises)
             repository.saveGuidedDraft(exercises, planId)
         }
     }
@@ -678,23 +750,25 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
     private fun reloadWorkoutPlansAndDraft() {
         viewModelScope.launch(dataDispatcher) {
             val plans = repository.getWorkoutPlansJson()?.let { runCatching { WorkoutPlanCodec.decode(it) }.getOrNull() }.orEmpty()
+            val customExercises = repository.getCustomGuidedExercises()
+            val catalog = customExercises + HealthPresets.guidedExercises
             val draft = repository.getGuidedDraft()
             val restoredExercises = if (draft != null) {
-                val presetMap = HealthPresets.guidedExercises.associateBy { it.id }
+                val catalogMap = catalog.associateBy { it.id }
                 val draftIds = draft.exercises.mapTo(HashSet()) { it.id }
                 draft.exercises.mapNotNull { saved ->
-                    presetMap[saved.id]?.copy(
+                    catalogMap[saved.id]?.copy(
                         workSeconds = saved.workSeconds.coerceIn(15, 180),
                         restSeconds = saved.restSeconds.coerceIn(5, 60),
                         selected = saved.selected
                     )
-                } + HealthPresets.guidedExercises.filterNot { it.id in draftIds }
-            } else null
+                } + catalog.filterNot { it.id in draftIds }
+            } else catalog
             val validPlanId = draft?.activePlanId?.takeIf { id -> plans.any { it.id == id } }
             _uiState.update { state ->
                 state.copy(
                     workoutPlans = plans,
-                    guidedExercises = restoredExercises ?: state.guidedExercises,
+                    guidedExercises = restoredExercises,
                     activeWorkoutPlanId = validPlanId
                 )
             }
@@ -736,8 +810,11 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         if (workoutRuntime.state.value != null) return
         _uiState.update { state ->
             val planIds = plan.exercises.map { it.id }.toSet()
-            val merged = plan.exercises.map { it.copy(selected = true) } +
-                HealthPresets.guidedExercises.filterNot { it.id in planIds }.map { it.copy(selected = false) }
+            val customExtras = state.guidedExercises.filter { it.isCustom && it.id !in planIds }
+                .map { it.copy(selected = false) }
+            val presetExtras = HealthPresets.guidedExercises.filterNot { it.id in planIds }
+                .map { it.copy(selected = false) }
+            val merged = plan.exercises.map { it.copy(selected = true) } + customExtras + presetExtras
             state.copy(guidedExercises = merged, activeWorkoutPlanId = plan.id)
         }
         persistGuidedDraft()
@@ -748,9 +825,10 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         savePlanName: String? = null
     ) {
         if (workoutRuntime.state.value != null || items.isEmpty()) return
-        val presetById = HealthPresets.guidedExercises.associateBy { it.id }
+        val currentState = _uiState.value
+        val catalogById = (currentState.guidedExercises + HealthPresets.guidedExercises).associateBy { it.id }
         val selectedList = items.mapNotNull { item ->
-            presetById[item.id]?.copy(
+            catalogById[item.id]?.copy(
                 workSeconds = item.workSeconds.coerceIn(15, 180),
                 restSeconds = item.restSeconds.coerceIn(5, 60),
                 selected = true
@@ -758,8 +836,11 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         }
         if (selectedList.isEmpty()) return
         val selectedIds = selectedList.mapTo(HashSet()) { it.id }
-        val merged = selectedList +
-            HealthPresets.guidedExercises.filterNot { it.id in selectedIds }.map { it.copy(selected = false) }
+        val customExtras = currentState.guidedExercises.filter { it.isCustom && it.id !in selectedIds }
+            .map { it.copy(selected = false) }
+        val presetExtras = HealthPresets.guidedExercises.filterNot { it.id in selectedIds }
+            .map { it.copy(selected = false) }
+        val merged = selectedList + customExtras + presetExtras
         _uiState.update { state ->
             state.copy(guidedExercises = merged, activeWorkoutPlanId = null)
         }
