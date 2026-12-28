@@ -21,13 +21,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MonitorWeight
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -91,9 +91,9 @@ fun MilestonesScreen(
             .fillMaxSize()
             .navigationBarsPadding(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 40.dp),
-        verticalArrangement = Arrangement.spacedBy(22.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Minimal Top Bar
+        // Top Bar
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -131,101 +131,130 @@ fun MilestonesScreen(
             }
         }
 
-        // Progress Overview (Open canvas, no card)
+        // Progress Overview Card
         item {
             val ratio = if (snapshot.totalCount > 0) {
                 snapshot.unlockedCount.toFloat() / snapshot.totalCount
             } else 0f
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Bottom
+            CleanCard(
+                cornerRadius = 24.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp)
                 ) {
-                    Text(
-                        text = "${snapshot.unlockedCount}",
-                        fontSize = 34.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = QingLvColors.InkPrimary
-                    )
-                    Text(
-                        text = " / ${snapshot.totalCount}",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = QingLvColors.InkMuted,
-                        modifier = Modifier.padding(bottom = 5.dp)
-                    )
-                    Spacer(modifier = Modifier.weight(1f))
-                    Text(
-                        text = "${(ratio * 100).toInt()}% 完成",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = QingLvColors.VioletPrimary,
-                        modifier = Modifier.padding(bottom = 6.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                SoftProgressBar(
-                    progress = ratio,
-                    height = 7.dp,
-                    color = QingLvColors.VioletPrimary,
-                    trackColor = QingLvColors.DividerLight.copy(alpha = 0.85f)
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                val next = snapshot.nextBadge
-                Text(
-                    text = if (next != null) {
-                        "下一目标：「${next.title}」· ${next.subtitle}（${next.progressText}）"
-                    } else {
-                        "全部成就已解锁，感谢一路坚持的自己！"
-                    },
-                    fontSize = 12.sp,
-                    color = QingLvColors.InkSecondary
-                )
-            }
-        }
-
-        // Badge Wall grouped by category
-        badgesByCategory.forEach { (category, list) ->
-            item(key = "cat_${category.name}") {
-                val unlockedInCat = list.count { it.unlocked }
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    HorizontalDivider(
-                        color = QingLvColors.DividerLight,
-                        modifier = Modifier.padding(bottom = 16.dp)
-                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.Bottom
                     ) {
                         Text(
-                            text = category.label,
-                            modifier = Modifier.weight(1f),
-                            fontSize = 15.sp,
+                            text = "${snapshot.unlockedCount}",
+                            fontSize = 34.sp,
                             fontWeight = FontWeight.Bold,
                             color = QingLvColors.InkPrimary
                         )
                         Text(
-                            text = "$unlockedInCat / ${list.size}",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = if (unlockedInCat == list.size) QingLvColors.MintInk else QingLvColors.InkMuted
+                            text = " / ${snapshot.totalCount}",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = QingLvColors.InkMuted,
+                            modifier = Modifier.padding(bottom = 5.dp)
                         )
+                        Spacer(modifier = Modifier.weight(1f))
+                        Box(
+                            modifier = Modifier
+                                .padding(bottom = 4.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(QingLvColors.VioletSoft)
+                                .padding(horizontal = 9.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "${(ratio * 100).toInt()}% 完成",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = QingLvColors.VioletPrimary
+                            )
+                        }
                     }
-                    Spacer(modifier = Modifier.height(14.dp))
-                    list.chunked(2).forEachIndexed { rowIdx, pair ->
-                        if (rowIdx > 0) Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
+                    SoftProgressBar(
+                        progress = ratio,
+                        height = 7.dp,
+                        color = QingLvColors.VioletPrimary,
+                        trackColor = QingLvColors.InputSurface
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    val next = snapshot.nextBadge
+                    Text(
+                        text = if (next != null) {
+                            "下一目标：「${next.title}」· ${next.subtitle}（${next.progressText}）"
+                        } else {
+                            "全部成就已解锁，感谢一路坚持的自己！"
+                        },
+                        fontSize = 12.sp,
+                        color = QingLvColors.InkSecondary
+                    )
+                }
+            }
+        }
+
+        // Badge Wall Cards grouped by category
+        badgesByCategory.forEach { (category, list) ->
+            item(key = "cat_${category.name}") {
+                val unlockedInCat = list.count { it.unlocked }
+                val allDone = unlockedInCat == list.size
+                CleanCard(
+                    cornerRadius = 24.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            pair.forEach { badge ->
-                                MilestoneBadgeItem(
-                                    badge = badge,
-                                    modifier = Modifier.weight(1f)
+                            Text(
+                                text = category.label,
+                                modifier = Modifier.weight(1f),
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = QingLvColors.InkPrimary
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (allDone) QingLvColors.MintSoft else QingLvColors.InputSurface)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = "$unlockedInCat / ${list.size}",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (allDone) QingLvColors.MintInk else QingLvColors.InkMuted
                                 )
                             }
-                            if (pair.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
+                        }
+                        Spacer(modifier = Modifier.height(14.dp))
+                        list.chunked(2).forEachIndexed { rowIdx, pair ->
+                            if (rowIdx > 0) Spacer(modifier = Modifier.height(16.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                pair.forEach { badge ->
+                                    MilestoneBadgeItem(
+                                        badge = badge,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (pair.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
                             }
                         }
                     }
@@ -233,46 +262,51 @@ fun MilestonesScreen(
             }
         }
 
-        // Personal Highlights Timeline ("轻律大事记")
+        // Personal Highlights Timeline Card ("高光大事记")
         item {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                HorizontalDivider(
-                    color = QingLvColors.DividerLight,
-                    modifier = Modifier.padding(bottom = 18.dp)
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+            CleanCard(
+                cornerRadius = 24.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp)
                 ) {
-                    Text(
-                        text = "高光大事记",
-                        modifier = Modifier.weight(1f),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = QingLvColors.InkPrimary
-                    )
-                    if (snapshot.highlights.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            text = "共 ${snapshot.highlights.size} 个瞬间",
-                            fontSize = 12.sp,
+                            text = "高光大事记",
+                            modifier = Modifier.weight(1f),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = QingLvColors.InkPrimary
+                        )
+                        if (snapshot.highlights.isNotEmpty()) {
+                            Text(
+                                text = "共 ${snapshot.highlights.size} 个瞬间",
+                                fontSize = 12.sp,
+                                color = QingLvColors.InkMuted
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                    if (snapshot.highlights.isEmpty()) {
+                        Text(
+                            text = "记下第一笔体重或运动后，这里会自动沉淀你的高光时刻。",
+                            fontSize = 13.sp,
                             color = QingLvColors.InkMuted
                         )
-                    }
-                }
-                Spacer(modifier = Modifier.height(14.dp))
-                if (snapshot.highlights.isEmpty()) {
-                    Text(
-                        text = "记下第一笔体重或运动后，这里会自动沉淀你的高光时刻。",
-                        fontSize = 13.sp,
-                        color = QingLvColors.InkMuted
-                    )
-                } else {
-                    snapshot.highlights.forEachIndexed { index, highlight ->
-                        HighlightTimelineRow(
-                            highlight = highlight,
-                            isFirst = index == 0,
-                            isLast = index == snapshot.highlights.lastIndex
-                        )
+                    } else {
+                        snapshot.highlights.forEachIndexed { index, highlight ->
+                            HighlightTimelineRow(
+                                highlight = highlight,
+                                isFirst = index == 0,
+                                isLast = index == snapshot.highlights.lastIndex
+                            )
+                        }
                     }
                 }
             }

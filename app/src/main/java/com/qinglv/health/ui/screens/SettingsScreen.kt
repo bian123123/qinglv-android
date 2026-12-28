@@ -361,11 +361,20 @@ fun SettingsScreen(
                         )
                     } else {
                         val isUpToDate = uiState.updateState is UpdateState.UpToDate
+                        val hasUpdate = uiState.updateState is UpdateState.Available
                         Text(
-                            text = if (isUpToDate) "已是最新" else "检查",
+                            text = when {
+                                hasUpdate -> "有新版本可用"
+                                isUpToDate -> "已是最新"
+                                else -> "检查"
+                            },
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (isUpToDate) QingLvColors.MintInk else QingLvColors.VioletPrimary
+                            color = when {
+                                hasUpdate -> QingLvColors.PeachInk
+                                isUpToDate -> QingLvColors.MintInk
+                                else -> QingLvColors.VioletPrimary
+                            }
                         )
                         Spacer(modifier = Modifier.width(2.dp))
                         Icon(

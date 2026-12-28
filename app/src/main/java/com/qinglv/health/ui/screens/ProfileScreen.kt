@@ -1,11 +1,5 @@
 package com.qinglv.health.ui.screens
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,7 +39,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,7 +46,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qinglv.health.BuildConfig
 import com.qinglv.health.data.ProfileMilestones
+import com.qinglv.health.data.UpdateState
 import com.qinglv.health.data.WeightConverter
 import com.qinglv.health.ui.HealthUiState
 import com.qinglv.health.ui.components.AvatarBadge
@@ -72,6 +65,7 @@ import com.qinglv.health.ui.components.bounceClickable
 import com.qinglv.health.ui.components.mainTabBottomPadding
 import com.qinglv.health.ui.theme.QingLvColors
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -134,118 +128,90 @@ fun ProfileScreen(
             )
         }
 
-        // Redesigned Luminous Profile Hero Card (replaces heavy dark plum-gray card)
+        // Centered Personal Health Passport Card
         item {
             val isDark = QingLvColors.isDark
-            val aura = rememberInfiniteTransition(label = "profileHeroAura")
-            val auraDrift by aura.animateFloat(
-                initialValue = -1f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(15000, easing = LinearEasing),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "profileHeroAuraDrift"
-            )
             val violetPrimary = QingLvColors.VioletPrimary
-            val limeAccent = QingLvColors.LimeAccent
-            val heroBgBrush = if (isDark) {
-                Brush.linearGradient(
-                    listOf(
-                        Color(0xFF231D38),
-                        Color(0xFF1E1930),
-                        Color(0xFF1A2229)
-                    )
-                )
-            } else {
-                Brush.linearGradient(
-                    listOf(
-                        Color(0xFFFFFFFF),
-                        Color(0xFFF6F3FF),
-                        Color(0xFFF2FAEC)
-                    )
-                )
-            }
-            val heroBorderColor = violetPrimary.copy(alpha = if (isDark) 0.28f else 0.16f)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(heroBgBrush)
-                    .border(1.dp, heroBorderColor, RoundedCornerShape(28.dp))
-                    .bounceClickable(pressedScale = 0.985f, onClick = onEditProfile)
-            ) {
-                Canvas(modifier = Modifier.matchParentSize()) {
-                    val drift = auraDrift
-                    val violetCenter = Offset(
-                        x = size.width * (0.86f - 0.04f * drift),
-                        y = size.height * (0.14f + 0.03f * drift)
-                    )
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                violetPrimary.copy(alpha = (if (isDark) 0.22f else 0.14f) + 0.02f * drift),
-                                Color.Transparent
-                            ),
-                            center = violetCenter,
-                            radius = size.width * 0.58f
-                        ),
-                        radius = size.width * 0.58f,
-                        center = violetCenter
-                    )
-                    val mintCenter = Offset(
-                        x = size.width * (0.14f + 0.03f * drift),
-                        y = size.height * (0.88f - 0.02f * drift)
-                    )
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                limeAccent.copy(alpha = (if (isDark) 0.12f else 0.24f) + 0.02f * drift),
-                                Color.Transparent
-                            ),
-                            center = mintCenter,
-                            radius = size.width * 0.54f
-                        ),
-                        radius = size.width * 0.54f,
-                        center = mintCenter
-                    )
-                    val ringCenter = Offset(
-                        x = size.width * (0.90f + 0.03f * drift),
-                        y = size.height * (0.24f - 0.02f * drift)
-                    )
-                    drawCircle(
-                        color = violetPrimary.copy(alpha = if (isDark) 0.10f else 0.06f),
-                        radius = size.minDimension * 0.44f,
-                        center = ringCenter,
-                        style = Stroke(width = 1.dp.toPx())
-                    )
+            val companionDays = remember(uiState.loggedDates, uiState.allWeights) {
+                val earliest = (uiState.loggedDates + uiState.allWeights.map { it.date })
+                    .mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }
+                    .minOrNull()
+                earliest?.let {
+                    (ChronoUnit.DAYS.between(it, LocalDate.now()) + 1L).coerceAtLeast(1L).toInt()
                 }
+            }
 
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(20.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+            CleanCard(
+                cornerRadius = 28.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    // Subtle top-center pastel halo
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        val haloCenter = Offset(size.width * 0.5f, size.height * 0.08f)
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    violetPrimary.copy(alpha = if (isDark) 0.18f else 0.09f),
+                                    Color.Transparent
+                                ),
+                                center = haloCenter,
+                                radius = size.width * 0.65f
+                            ),
+                            radius = size.width * 0.65f,
+                            center = haloCenter
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 24.dp, bottom = 14.dp, start = 18.dp, end = 18.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Box(
+                        // Centered Identity Area (tap to edit profile)
+                        Column(
                             modifier = Modifier
-                                .size(70.dp)
-                                .clip(CircleShape)
-                                .background(QingLvColors.VioletSoft)
-                                .border(1.5.dp, violetPrimary.copy(alpha = 0.24f), CircleShape),
-                            contentAlignment = Alignment.Center
+                                .clip(RoundedCornerShape(20.dp))
+                                .bounceClickable(pressedScale = 0.97f, onClick = onEditProfile)
+                                .padding(horizontal = 20.dp, vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            AvatarBadge(
-                                avatarId = goals.avatarId,
-                                size = 58.dp,
-                                borderColor = QingLvColors.CardSurface
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(82.dp)
+                                        .clip(CircleShape)
+                                        .background(QingLvColors.VioletSoft)
+                                        .border(1.5.dp, violetPrimary.copy(alpha = 0.22f), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    AvatarBadge(
+                                        avatarId = goals.avatarId,
+                                        size = 70.dp,
+                                        borderColor = QingLvColors.CardSurface
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .background(QingLvColors.CardSurface)
+                                        .border(1.dp, QingLvColors.CardHairline, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Edit,
+                                        contentDescription = "编辑资料",
+                                        tint = QingLvColors.VioletPrimary,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
                             Text(
                                 text = goals.nickname,
                                 fontSize = 21.sp,
@@ -254,109 +220,66 @@ fun ProfileScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(modifier = Modifier.height(7.dp))
-                            val profileTags = buildList {
-                                if (goals.gender != com.qinglv.health.data.Gender.UNSPECIFIED) {
-                                    add(goals.gender.label)
-                                }
-                                uiState.ageYears?.let { add("${it}岁") }
-                            }
-                            val streakChip = when {
-                                uiState.streakDays > 0 -> "连续 ${uiState.streakDays} 天"
-                                uiState.totalLoggedDays > 0 -> "已记录 ${uiState.totalLoggedDays} 天"
-                                else -> null
-                            }
-                            if (profileTags.isNotEmpty() || streakChip != null) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    if (profileTags.isNotEmpty()) {
-                                        HeroTagChip(
-                                            text = profileTags.joinToString(" · "),
-                                            background = QingLvColors.VioletSoft,
-                                            contentColor = QingLvColors.VioletPrimary
-                                        )
-                                    }
-                                    if (streakChip != null) {
-                                        HeroTagChip(
-                                            text = streakChip,
-                                            background = QingLvColors.MintSoft,
-                                            contentColor = QingLvColors.MintInk,
-                                            icon = Icons.Rounded.LocalFireDepartment
-                                        )
-                                    }
-                                }
-                            } else {
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(QingLvColors.VioletSoft)
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
                                 Text(
-                                    text = "点击完善头像与昵称",
-                                    fontSize = 12.sp,
-                                    color = QingLvColors.InkMuted
-                                )
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(QingLvColors.VioletSoft)
-                                .border(1.dp, violetPrimary.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Edit,
-                                    contentDescription = "编辑资料",
-                                    tint = QingLvColors.VioletPrimary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "编辑",
+                                    text = companionDays?.let { "轻律陪伴第 $it 天" } ?: "轻律个人健康名片",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = QingLvColors.VioletPrimary
                                 )
                             }
                         }
-                    }
 
-                    Spacer(modifier = Modifier.height(18.dp))
+                        Spacer(modifier = Modifier.height(18.dp))
 
-                    // Clean frosted summary strip for body metrics (tap to open Body Dossier)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(if (isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.82f))
-                            .border(1.dp, QingLvColors.CardHairline, RoundedCornerShape(18.dp))
-                            .bounceClickable(pressedScale = 0.985f, onClick = onOpenBodyDossier)
-                            .padding(vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        HeroProfilePill(
-                            label = "身高",
-                            value = goals.heightCm,
-                            suffix = "cm",
-                            format = { String.format(Locale.US, "%.0f", it) },
-                            modifier = Modifier.weight(1f)
+                        HorizontalDivider(
+                            color = QingLvColors.DividerLight,
+                            modifier = Modifier.padding(horizontal = 4.dp)
                         )
-                        HeroMetricDivider()
-                        HeroProfilePill(
-                            label = "目标体重",
-                            value = WeightConverter.kgToDisplay(goals.targetWeightKg, unit),
-                            suffix = unit.symbol,
-                            format = { String.format(Locale.US, "%.1f", it) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        HeroMetricDivider()
-                        HeroProfilePill(
-                            label = uiState.bmi?.let { "BMI · ${com.qinglv.health.data.BodyMetrics.bmiShortStatus(it)}" } ?: "BMI",
-                            value = uiState.bmi,
-                            suffix = "",
-                            format = { String.format(Locale.US, "%.1f", it) },
-                            modifier = Modifier.weight(1f)
-                        )
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        // Bottom 3-column Body Metrics Strip (tap to open Body Dossier)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .bounceClickable(pressedScale = 0.985f, onClick = onOpenBodyDossier)
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            HeroProfilePill(
+                                label = "身高",
+                                value = goals.heightCm,
+                                suffix = "cm",
+                                format = { String.format(Locale.US, "%.0f", it) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            HeroMetricDivider()
+                            HeroProfilePill(
+                                label = "目标体重",
+                                value = WeightConverter.kgToDisplay(goals.targetWeightKg, unit),
+                                suffix = unit.symbol,
+                                format = { String.format(Locale.US, "%.1f", it) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            HeroMetricDivider()
+                            HeroProfilePill(
+                                label = uiState.bmi?.let { "BMI · ${com.qinglv.health.data.BodyMetrics.bmiShortStatus(it)}" } ?: "BMI",
+                                value = uiState.bmi,
+                                suffix = "",
+                                format = { String.format(Locale.US, "%.1f", it) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             }
@@ -456,30 +379,30 @@ fun ProfileScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp)
+                        .padding(18.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "本周概览",
+                            text = "近 7 天打卡",
                             modifier = Modifier.weight(1f),
                             fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             color = QingLvColors.InkPrimary
                         )
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(QingLvColors.VioletSoft)
+                                .background(if (weekLoggedCount == 7) QingLvColors.MintSoft else QingLvColors.VioletSoft)
                                 .padding(horizontal = 9.dp, vertical = 4.dp)
                         ) {
                             Text(
-                                text = "已记录 $weekLoggedCount / 7 天",
-                                fontSize = 10.sp,
+                                text = "$weekLoggedCount / 7 天",
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = QingLvColors.VioletPrimary
+                                color = if (weekLoggedCount == 7) QingLvColors.MintInk else QingLvColors.VioletPrimary
                             )
                         }
                     }
@@ -496,19 +419,23 @@ fun ProfileScreen(
                             ) {
                                 Text(
                                     text = "一二三四五六日"[date.dayOfWeek.value - 1].toString(),
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Normal,
                                     color = if (isToday) QingLvColors.VioletPrimary else QingLvColors.InkMuted
                                 )
-                                Spacer(modifier = Modifier.height(6.dp))
+                                Spacer(modifier = Modifier.height(7.dp))
                                 Box(
                                     modifier = Modifier
-                                        .size(30.dp)
+                                        .size(34.dp)
                                         .clip(CircleShape)
-                                        .background(if (isLogged) QingLvColors.MintSoft else QingLvColors.InputSurface)
+                                        .background(if (isLogged) QingLvColors.MintSoft else Color.Transparent)
                                         .border(
                                             width = if (isToday) 1.5.dp else 1.dp,
-                                            color = if (isToday) QingLvColors.VioletPrimary.copy(alpha = 0.72f) else Color.Transparent,
+                                            color = when {
+                                                isToday -> QingLvColors.VioletPrimary.copy(alpha = 0.78f)
+                                                isLogged -> Color.Transparent
+                                                else -> QingLvColors.DividerLight
+                                            },
                                             shape = CircleShape
                                         ),
                                     contentAlignment = Alignment.Center
@@ -518,13 +445,14 @@ fun ProfileScreen(
                                             imageVector = Icons.Rounded.Check,
                                             contentDescription = "已记录",
                                             tint = QingLvColors.MintInk,
-                                            modifier = Modifier.size(15.dp)
+                                            modifier = Modifier.size(16.dp)
                                         )
                                     } else {
                                         Text(
                                             text = date.dayOfMonth.toString(),
-                                            fontSize = 10.sp,
-                                            color = QingLvColors.InkMuted
+                                            fontSize = 11.sp,
+                                            fontWeight = if (isToday) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (isToday) QingLvColors.VioletPrimary else QingLvColors.InkMuted
                                         )
                                     }
                                 }
@@ -533,7 +461,8 @@ fun ProfileScreen(
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
-                    HorizontalDivider(color = QingLvColors.DividerLight, modifier = Modifier.padding(bottom = 12.dp))
+                    HorizontalDivider(color = QingLvColors.DividerLight)
+                    Spacer(modifier = Modifier.height(14.dp))
 
                     if (latestWeight != null) {
                         val currentDisplay = WeightConverter.kgToDisplay(latestWeight, unit)
@@ -549,31 +478,56 @@ fun ProfileScreen(
                             reached || totalDelta < 0.05f -> 1f
                             else -> (doneDelta / totalDelta).coerceIn(0f, 1f)
                         }
+                        val percent = (goalProgress * 100f).roundToInt()
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = if (reached) "已达成目标体重" else "距目标体重还差 ${String.format(Locale.US, "%.1f", remainingDisplay)} ${unit.symbol}",
+                                text = "目标体重进度",
                                 modifier = Modifier.weight(1f),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 color = QingLvColors.InkPrimary
                             )
                             Text(
-                                text = "当前 ${String.format(Locale.US, "%.1f", currentDisplay)} · 目标 ${String.format(Locale.US, "%.1f", targetDisplay)}",
-                                fontSize = 11.sp,
-                                color = QingLvColors.InkMuted
+                                text = if (reached) "已达成目标" else "还差 ${String.format(Locale.US, "%.1f", remainingDisplay)} ${unit.symbol}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (reached) QingLvColors.MintInk else QingLvColors.VioletPrimary
                             )
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(9.dp))
                         SoftProgressBar(
                             progress = goalProgress,
                             height = 7.dp,
                             color = if (reached) QingLvColors.MintInk else QingLvColors.VioletPrimary,
                             trackColor = QingLvColors.InputSurface
                         )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "当前 ${String.format(Locale.US, "%.1f", currentDisplay)} ${unit.symbol}",
+                                fontSize = 11.sp,
+                                color = QingLvColors.InkMuted
+                            )
+                            Text(
+                                text = "$percent%",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = QingLvColors.InkSecondary
+                            )
+                            Text(
+                                text = "目标 ${String.format(Locale.US, "%.1f", targetDisplay)} ${unit.symbol}",
+                                fontSize = 11.sp,
+                                color = QingLvColors.InkMuted
+                            )
+                        }
                     } else {
                         Text(
                             text = "记录体重后，这里会显示目标体重进度",
@@ -659,15 +613,16 @@ fun ProfileScreen(
                         modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
                     )
                     ProfileGroupLabel("偏好与数据", modifier = Modifier.padding(top = 4.dp))
+                    val hasUpdate = uiState.updateState is UpdateState.Available
                     ProfileMenuRow(
                         icon = Icons.Rounded.Settings,
                         iconBg = QingLvColors.SkySoft,
                         iconTint = QingLvColors.SkyInk,
                         title = "设置",
                         subtitle = "主题、单位与数据备份",
-                        status = goals.themeMode.label,
-                        statusBg = QingLvColors.SkySoft,
-                        statusTint = QingLvColors.SkyInk,
+                        status = if (hasUpdate) "有新版本可用" else "v${BuildConfig.VERSION_NAME}",
+                        statusBg = if (hasUpdate) QingLvColors.PeachSoft else QingLvColors.InputSurface,
+                        statusTint = if (hasUpdate) QingLvColors.PeachInk else QingLvColors.InkSecondary,
                         onClick = onOpenSettings
                     )
                 }
@@ -696,39 +651,6 @@ fun ProfileScreen(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun HeroTagChip(
-    text: String,
-    background: Color,
-    contentColor: Color,
-    icon: ImageVector? = null
-) {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(9.dp))
-            .background(background)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(12.dp)
-            )
-            Spacer(modifier = Modifier.width(3.dp))
-        }
-        Text(
-            text = text,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Medium,
-            color = contentColor,
-            maxLines = 1
-        )
     }
 }
 
@@ -804,53 +726,52 @@ private fun ProfileStatTile(
     iconTint: Color,
     modifier: Modifier = Modifier
 ) {
-    Column(
+    Row(
         modifier = modifier
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(iconBg),
+            contentAlignment = Alignment.Center
         ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(11.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                AnimatedNumberText(
+                    value = value.toFloat(),
+                    fontSize = 21.sp,
+                    color = QingLvColors.InkPrimary,
+                    format = { it.roundToInt().toString() }
+                )
+                Spacer(modifier = Modifier.width(3.dp))
+                Text(
+                    text = unit,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = QingLvColors.InkMuted,
+                    modifier = Modifier.padding(bottom = 2.dp),
+                    maxLines = 1
+                )
+            }
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = label,
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
                 color = QingLvColors.InkMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
-            )
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(iconBg),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(15.dp)
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.Bottom) {
-            AnimatedNumberText(
-                value = value.toFloat(),
-                fontSize = 26.sp,
-                color = QingLvColors.InkPrimary,
-                format = { it.roundToInt().toString() }
-            )
-            Spacer(modifier = Modifier.width(3.dp))
-            Text(
-                text = unit,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                color = QingLvColors.InkMuted,
-                modifier = Modifier.padding(bottom = 3.dp)
             )
         }
     }
