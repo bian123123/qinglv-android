@@ -634,61 +634,12 @@ internal fun QingLvMainContent(
             }
         }
 
-        // Bottom overlay: floating AI quick-log pill + Gaussian-blurred capsule tab bar + toast
+        // Bottom overlay: split frosted capsule tab bar + circular AI button + toast
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
         ) {
-            AnimatedVisibility(
-                visible = !inSecondaryPage && !(showGuidedPlayer && uiState.guidedSession.isActive),
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .navigationBarsPadding()
-                    .padding(end = 20.dp, bottom = 84.dp),
-                enter = fadeIn(tween(220, easing = FastOutSlowInEasing)) +
-                    slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 2 },
-                exit = fadeOut(tween(150, easing = FastOutSlowInEasing)) +
-                    slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { it / 2 }
-            ) {
-                Row(
-                    modifier = Modifier
-                        .height(42.dp)
-                        .shadow(
-                            elevation = 8.dp,
-                            shape = RoundedCornerShape(50),
-                            ambientColor = Color(0xFF2D2742).copy(alpha = 0.22f),
-                            spotColor = Color(0xFF2D2742).copy(alpha = 0.28f)
-                        )
-                        .clip(RoundedCornerShape(50))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(QingLvColors.PlumHeroStart, QingLvColors.PlumHeroEnd)
-                            )
-                        )
-                        .border(0.8.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(50))
-                        .bounceClickable(pressedScale = 0.93f) {
-                            activeSheet = ActiveSheet.GlobalAiQuickLog(uiState.selectedDate)
-                        }
-                        .padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Icon(
-                        imageVector = androidx.compose.material.icons.Icons.Rounded.AutoAwesome,
-                        contentDescription = "AI 全局速记",
-                        tint = QingLvColors.LimeAccent,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(
-                        text = "AI 速记",
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                }
-            }
-
             AnimatedVisibility(
                 visible = !inSecondaryPage,
                 modifier = Modifier
@@ -699,7 +650,7 @@ internal fun QingLvMainContent(
                 exit = fadeOut(tween(160, easing = FastOutSlowInEasing)) +
                     slideOutVertically(tween(200, easing = FastOutSlowInEasing)) { it / 2 }
             ) {
-                Box(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(
@@ -710,13 +661,21 @@ internal fun QingLvMainContent(
                             )
                         )
                         .navigationBarsPadding()
-                        .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 10.dp),
-                    contentAlignment = Alignment.Center
+                        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     FloatingCapsuleTabBar(
                         pagerState = pagerState,
                         hazeState = hazeState,
-                        onSelectTab = ::navigateToTab
+                        onSelectTab = ::navigateToTab,
+                        modifier = Modifier.weight(1f)
+                    )
+                    FloatingAiCapsuleButton(
+                        hazeState = hazeState,
+                        onClick = {
+                            activeSheet = ActiveSheet.GlobalAiQuickLog(uiState.selectedDate)
+                        }
                     )
                 }
             }

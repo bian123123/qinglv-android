@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -31,6 +32,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
 import com.qinglv.health.ui.components.LocalHapticsEnabled
+import com.qinglv.health.ui.components.bounceClickable
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
@@ -39,6 +41,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
@@ -90,7 +93,8 @@ internal enum class BottomTab(
 internal fun FloatingCapsuleTabBar(
     pagerState: PagerState,
     hazeState: HazeState,
-    onSelectTab: (BottomTab) -> Unit
+    onSelectTab: (BottomTab) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val tabs = BottomTab.entries
     val tabCount = tabs.size
@@ -156,8 +160,7 @@ internal fun FloatingCapsuleTabBar(
     val activeTextColor = Color.White
 
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = modifier
             .height(58.dp)
             .shadow(
                 elevation = if (isDark) 8.dp else 6.dp,
@@ -413,3 +416,79 @@ internal fun FloatingCapsuleTabBar(
         }
     }
 }
+
+@Composable
+internal fun FloatingAiCapsuleButton(
+    hazeState: HazeState,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isDark = QingLvColors.isDark
+    Box(
+        modifier = modifier
+            .size(58.dp)
+            .shadow(
+                elevation = if (isDark) 8.dp else 6.dp,
+                shape = CircleShape,
+                ambientColor = if (isDark) Color.Black.copy(alpha = 0.28f) else Color(0xFF2D2742).copy(alpha = 0.06f),
+                spotColor = if (isDark) Color.Black.copy(alpha = 0.34f) else Color(0xFF2D2742).copy(alpha = 0.08f)
+            )
+            .clip(CircleShape)
+            .hazeChild(
+                state = hazeState,
+                style = HazeStyle(
+                    backgroundColor = if (isDark) Color(0xFF1A1626) else Color.White,
+                    tint = HazeTint(
+                        color = if (isDark) {
+                            Color(0xFF1F1A2D).copy(alpha = 0.68f)
+                        } else {
+                            Color.White.copy(alpha = 0.78f)
+                        }
+                    ),
+                    blurRadius = 24.dp,
+                    noiseFactor = 0.02f
+                )
+            )
+            .border(
+                width = 0.25.dp,
+                color = if (isDark) Color.White.copy(alpha = 0.16f) else Color(0xFFD8D8DF),
+                shape = CircleShape
+            )
+            .bounceClickable(pressedScale = 0.90f, onClick = onClick)
+            .padding(6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            QingLvColors.PlumHeroStart,
+                            QingLvColors.PlumHeroEnd
+                        )
+                    )
+                )
+                .border(
+                    width = 0.8.dp,
+                    brush = Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.22f),
+                            Color.Transparent
+                        )
+                    ),
+                    shape = CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.AutoAwesome,
+                contentDescription = "AI 全局速记",
+                tint = QingLvColors.LimeAccent,
+                modifier = Modifier.size(21.dp)
+            )
+        }
+    }
+}
+
