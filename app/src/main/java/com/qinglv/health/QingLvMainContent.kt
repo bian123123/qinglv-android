@@ -94,8 +94,10 @@ import com.qinglv.health.ui.components.bounceClickable
 import com.qinglv.health.ui.components.defaultMealTypeForNow
 import com.qinglv.health.ui.components.dietRecordDateLabel
 import com.qinglv.health.ui.screens.AiSettingsScreen
+import com.qinglv.health.ui.screens.BodyDossierScreen
 import com.qinglv.health.ui.screens.DietScreen
 import com.qinglv.health.ui.screens.GuidedWorkoutPlayer
+import com.qinglv.health.ui.screens.MilestonesScreen
 import com.qinglv.health.ui.screens.ProfileScreen
 import com.qinglv.health.ui.screens.SettingsScreen
 import com.qinglv.health.ui.screens.TodayScreen
@@ -108,6 +110,14 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+private enum class SecondaryPage(val depth: Int) {
+    NONE(0),
+    SETTINGS(1),
+    BODY_DOSSIER(1),
+    MILESTONES(1),
+    AI_SETTINGS(2)
+}
 
 @Composable
 internal fun QingLvMainContent(
@@ -133,10 +143,14 @@ internal fun QingLvMainContent(
     val profileListState = rememberLazyListState()
     val settingsListState = rememberLazyListState()
     val aiSettingsListState = rememberLazyListState()
+    val bodyDossierListState = rememberLazyListState()
+    val milestonesListState = rememberLazyListState()
     val currentTab = BottomTab.entries[pagerState.currentPage]
     val hazeState = remember { HazeState() }
     var showSettingsPage by remember { mutableStateOf(false) }
     var showAiSettingsPage by remember { mutableStateOf(false) }
+    var showBodyDossierPage by remember { mutableStateOf(false) }
+    var showMilestonesPage by remember { mutableStateOf(false) }
     var showGuidedPlayer by remember { mutableStateOf(false) }
     var activeSheet by remember { mutableStateOf<ActiveSheet>(ActiveSheet.None) }
     var showPrivacySettings by remember { mutableStateOf(false) }
@@ -194,10 +208,14 @@ internal fun QingLvMainContent(
         }
     }
 
-    val inSecondaryPage = showSettingsPage || showAiSettingsPage
+    val inSecondaryPage = showSettingsPage || showAiSettingsPage || showBodyDossierPage || showMilestonesPage
     BackHandler(enabled = inSecondaryPage) {
-        if (showAiSettingsPage) showAiSettingsPage = false
-        else showSettingsPage = false
+        when {
+            showAiSettingsPage -> showAiSettingsPage = false
+            showBodyDossierPage -> showBodyDossierPage = false
+            showMilestonesPage -> showMilestonesPage = false
+            else -> showSettingsPage = false
+        }
     }
 
     // Enter immersive player automatically when a guided session starts (or is restored),
@@ -216,12 +234,16 @@ internal fun QingLvMainContent(
             QingLvWidgetProvider.ACTION_QUICK_ADD -> {
                 showAiSettingsPage = false
                 showSettingsPage = false
+                showBodyDossierPage = false
+                showMilestonesPage = false
                 viewModel.jumpToToday(); navigateToTab(BottomTab.TODAY); activeSheet = ActiveSheet.QuickHub(LocalDate.now())
                 onWidgetActionConsumed()
             }
             QingLvWidgetProvider.ACTION_WEIGHT -> {
                 showAiSettingsPage = false
                 showSettingsPage = false
+                showBodyDossierPage = false
+                showMilestonesPage = false
                 viewModel.jumpToToday(); navigateToTab(BottomTab.TODAY); activeSheet = ActiveSheet.WeightEditor(null, LocalDate.now())
                 onWidgetActionConsumed()
             }
@@ -409,18 +431,20 @@ internal fun QingLvMainContent(
         ) {
             AmbientBlurBackground()
 
-            val secondaryPageLevel = when {
-                showAiSettingsPage -> 2
-                showSettingsPage -> 1
-                else -> 0
+            val secondaryPage = when {
+                showAiSettingsPage -> SecondaryPage.AI_SETTINGS
+                showBodyDossierPage -> SecondaryPage.BODY_DOSSIER
+                showMilestonesPage -> SecondaryPage.MILESTONES
+                showSettingsPage -> SecondaryPage.SETTINGS
+                else -> SecondaryPage.NONE
             }
             AnimatedContent(
-                targetState = secondaryPageLevel,
+                targetState = secondaryPage,
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding(),
                 transitionSpec = {
-                    if (targetState > initialState) {
+                    if (targetState.depth > initialState.depth) {
                         (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
                             slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 4 })
                             .togetherWith(
@@ -437,9 +461,9 @@ internal fun QingLvMainContent(
                     }
                 },
                 label = "secondaryPageTransition"
-            ) { pageLevel ->
-                if (pageLevel == 2) {
-                    AiSettingsScreen(
+            ) { page ->
+                when (page) {
+                    SecondaryPage.AI_SETTINGS -> AiSettingsScreen(
                         onBack = { showAiSettingsPage = false },
                         onConfigChanged = { msg ->
                             deepSeekKeyVersion++
@@ -447,8 +471,19 @@ internal fun QingLvMainContent(
                         },
                         listState = aiSettingsListState
                     )
-                } else if (pageLevel == 1) {
-                    SettingsScreen(
+                    SecondaryPage.BODY_DOSSIER -> BodyDossierScreen(
+                        uiState = uiState,
+                        onBack = { showBodyDossierPage = false },
+                        onEditProfile = { activeSheet = ActiveSheet.ProfileEditor },
+                        onOpenGoals = { activeSheet = ActiveSheet.GoalsSettings },
+                        listState = bodyDossierListState
+                    )
+                    SecondaryPage.MILESTONES -> MilestonesScreen(
+                        uiState = uiState,
+                        onBack = { showMilestonesPage = false },
+                        listState = milestonesListState
+                    )
+                    SecondaryPage.SETTINGS -> SettingsScreen(
                         uiState = uiState,
                         onBack = { showSettingsPage = false },
                         onToggleHaptics = viewModel::updateHapticsEnabled,
@@ -479,7 +514,7 @@ internal fun QingLvMainContent(
                         },
                         listState = settingsListState
                     )
-                } else {
+                    SecondaryPage.NONE -> {
                     Column(modifier = Modifier.fillMaxSize()) {
                         HorizontalPager(
                             state = pagerState,
@@ -622,6 +657,8 @@ internal fun QingLvMainContent(
                                 BottomTab.PROFILE -> ProfileScreen(
                                     uiState = uiState,
                                     onEditProfile = { activeSheet = ActiveSheet.ProfileEditor },
+                                    onOpenBodyDossier = { showBodyDossierPage = true },
+                                    onOpenMilestones = { showMilestonesPage = true },
                                     onOpenGoals = { activeSheet = ActiveSheet.GoalsSettings },
                                     onOpenReminders = { activeSheet = ActiveSheet.RemindersManager },
                                     onOpenSettings = { showSettingsPage = true },
@@ -629,6 +666,7 @@ internal fun QingLvMainContent(
                                 )
                             }
                         }
+                    }
                     }
                 }
             }
