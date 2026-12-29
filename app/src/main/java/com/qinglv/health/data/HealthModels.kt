@@ -1,6 +1,13 @@
 package com.qinglv.health.data
 
+import java.time.LocalDate
+import java.time.LocalDateTime
 import java.util.Locale
+
+fun effectiveLogDate(
+    now: LocalDateTime = LocalDateTime.now(),
+    dayStartHour: Int = 0
+): LocalDate = now.minusHours(dayStartHour.coerceIn(0, 12).toLong()).toLocalDate()
 
 enum class ThemeMode(val label: String) {
     SYSTEM("跟随系统"),
@@ -45,6 +52,31 @@ enum class MealType(val label: String) {
     LUNCH("午餐"),
     DINNER("晚餐"),
     SNACK("加餐")
+}
+
+enum class MealDefaultMode(val label: String, val mealType: MealType?) {
+    AUTO("自动判断", null),
+    BREAKFAST("早餐", MealType.BREAKFAST),
+    LUNCH("午餐", MealType.LUNCH),
+    DINNER("晚餐", MealType.DINNER),
+    SNACK("加餐", MealType.SNACK)
+}
+
+enum class HomeTabPreference(val label: String) {
+    TODAY("今日"),
+    WORKOUT("运动"),
+    DIET("饮食")
+}
+
+enum class MacroRatioPreset(
+    val label: String,
+    val proteinRatio: Float,
+    val carbsRatio: Float,
+    val fatRatio: Float
+) {
+    BALANCED("均衡", 0.20f, 0.50f, 0.30f),
+    HIGH_PROTEIN("高蛋白", 0.30f, 0.40f, 0.30f),
+    LOW_CARB("低碳", 0.25f, 0.30f, 0.45f)
 }
 
 data class WeightEntry(
@@ -140,7 +172,29 @@ data class UserGoals(
     val hapticsEnabled: Boolean = true,
     val gender: Gender = Gender.UNSPECIFIED,
     val birthYear: Int? = null,
-    val activityLevel: ActivityLevel = ActivityLevel.LIGHT
+    val activityLevel: ActivityLevel = ActivityLevel.LIGHT,
+    val waterCupMl: Int = 250,
+    val weekStartsOnMonday: Boolean = true,
+    val defaultHomeTab: HomeTabPreference = HomeTabPreference.TODAY,
+    val defaultMealMode: MealDefaultMode = MealDefaultMode.AUTO,
+    val guidedValidSeconds: Int = 15,
+    val defaultGuidedWorkSeconds: Int = 40,
+    val defaultGuidedRestSeconds: Int = 15,
+    val autoSaveGuided: Boolean = true,
+    val guidedSoundEnabled: Boolean = true,
+    val defaultWorkoutCategory: WorkoutCategory = WorkoutCategory.CARDIO,
+    val defaultWorkoutMinutes: Int = 30,
+    val weightDefaultNote: String = "晨起空腹称重",
+    val waterCelebrationEnabled: Boolean = true,
+    val waterGoalHapticEnabled: Boolean = true,
+    val dayStartHour: Int = 0,
+    val returnToTodayOnOpen: Boolean = true,
+    val timelineLatestFirst: Boolean = true,
+    val timeFormat24h: Boolean = true,
+    val homeShowHero: Boolean = true,
+    val homeShowQuickRecords: Boolean = true,
+    val homeShowDailyStatus: Boolean = true,
+    val macroPreset: MacroRatioPreset = MacroRatioPreset.BALANCED
 )
 
 data class PresetWorkout(

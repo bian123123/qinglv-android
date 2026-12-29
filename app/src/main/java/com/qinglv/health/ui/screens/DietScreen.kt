@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -71,6 +72,7 @@ fun DietScreen(
     onDeleteMeal: (MealEntry) -> Unit,
     onAdjustWater: (Int) -> Unit,
     onAddMealCombo: (MealCombo) -> Unit,
+    onOpenTrends: () -> Unit = {},
     listState: LazyListState = rememberLazyListState()
 ) {
     val context = LocalContext.current.applicationContext
@@ -85,7 +87,7 @@ fun DietScreen(
     var entryMeal by remember(date) { mutableStateOf<MealType?>(null) }
     var showCalendar by remember { mutableStateOf(false) }
 
-    fun suggestedMeal() = if (uiState.isTodaySelected) defaultMealTypeForNow() else MealType.BREAKFAST
+    fun suggestedMeal() = if (uiState.isTodaySelected) defaultMealTypeForNow(uiState.goals.defaultMealMode) else MealType.BREAKFAST
 
     fun saveCombo(type: MealType, items: List<MealEntry>) {
         val draft = MealCombo(
@@ -110,7 +112,7 @@ fun DietScreen(
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = mainTabBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(13.dp)
     ) {
-        item { DiaryHeader(date, onSelectDate, onCalendar = { showCalendar = true }) }
+        item { DiaryHeader(date, uiState.todayLogDate, onSelectDate, onCalendar = { showCalendar = true }) }
         item {
             AnimatedContent(
                 targetState = uiState,
@@ -135,26 +137,55 @@ fun DietScreen(
                     verticalArrangement = Arrangement.spacedBy(13.dp)
                 ) {
                     DietSummary(dayState)
-                    val suggested = if (dayState.isTodaySelected) defaultMealTypeForNow() else MealType.BREAKFAST
+                    val currentMeal = if (dayState.isTodaySelected) {
+                        defaultMealTypeForNow(dayState.goals.defaultMealMode)
+                    } else null
+                    val suggested = currentMeal ?: MealType.BREAKFAST
                     RecordActions(
                         onSearch = { onOpenFoodSearch(suggested) },
                         onAi = { onOpenAiEstimate(suggested) },
                         onManual = { onAddCustomMeal(suggested) },
                         onSaved = { entryMeal = suggested }
                     )
-                    WaterTracker(dayState.dayWaterCups, dayState.goals.dailyWaterCupsTarget, onAdjustWater)
+                    if (dayState.recentMeals.isNotEmpty()) {
+                        RecentQuickAddRow(
+                            recentMeals = dayState.recentMeals,
+                            mealType = suggested,
+                            onQuickAdd = { food ->
+                                onQuickAddFood(
+                                    suggested, food.name, food.calories,
+                                    food.proteinG, food.carbsG, food.fatG
+                                )
+                            }
+                        )
+                    }
+                    WaterTracker(
+                        cups = dayState.dayWaterCups,
+                        target = dayState.goals.dailyWaterCupsTarget,
+                        cupSizeMl = dayState.goals.waterCupMl,
+                        onAdjust = onAdjustWater
+                    )
                     MealJournal(
                         meals = dayState.dayMeals, totalCalories = dayState.totalCaloriesIn,
-                        canSave = !busyCombos, onAdd = { entryMeal = it },
+                        canSave = !busyCombos, currentMeal = currentMeal, onAdd = { entryMeal = it },
                         onEdit = onEditMeal, onDelete = onDeleteMeal, onSave = ::saveCombo
                     )
                 }
             }
         }
+        item {
+            WeeklyDietOverviewCard(state = uiState, onClick = onOpenTrends)
+        }
     }
 
     if (showCalendar) {
-        DiaryCalendar(date, uiState.mealRecordDates, onDismiss = { showCalendar = false }) {
+        DiaryCalendar(
+            date = date,
+            today = uiState.todayLogDate,
+            loggedDates = uiState.mealRecordDates,
+            weekStartsOnMonday = uiState.goals.weekStartsOnMonday,
+            onDismiss = { showCalendar = false }
+        ) {
             showCalendar = false
             onSelectDate(it)
         }
@@ -246,8 +277,7 @@ fun DietScreen(
 }
 
 @Composable
-private fun DiaryHeader(date: LocalDate, onSelect: (LocalDate) -> Unit, onCalendar: () -> Unit) {
-    val today = LocalDate.now()
+private fun DiaryHeader(date: LocalDate, today: LocalDate, onSelect: (LocalDate) -> Unit, onCalendar: () -> Unit) {
     val current = date == today
     val day = "一二三四五六日"[date.dayOfWeek.value - 1]
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -281,9 +311,13 @@ private fun DiaryHeader(date: LocalDate, onSelect: (LocalDate) -> Unit, onCalend
 
 @Composable
 private fun DiaryCalendar(
-    date: LocalDate, loggedDates: Set<String>, onDismiss: () -> Unit, onSelect: (LocalDate) -> Unit
+    date: LocalDate,
+    today: LocalDate,
+    loggedDates: Set<String>,
+    weekStartsOnMonday: Boolean,
+    onDismiss: () -> Unit,
+    onSelect: (LocalDate) -> Unit
 ) {
-    val today = LocalDate.now()
     var month by remember(date) { mutableStateOf(YearMonth.from(date)) }
     QingLvBottomSheet(onDismissRequest = onDismiss, contentHorizontalPadding = 14.dp) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -295,7 +329,7 @@ private fun DiaryCalendar(
             SoftIconButton(Icons.Rounded.ChevronRight, "下个月", { month = month.plusMonths(1) },
                 enabled = month < YearMonth.from(today))
         }
-        MonthCalendarGrid(month, date, today, loggedDates, onSelect)
+        MonthCalendarGrid(month, date, today, loggedDates, weekStartsOnMonday, onSelect)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("圆点表示当天有饮食记录", Modifier.weight(1f), color = QingLvColors.InkMuted, fontSize = 12.sp)
             SoftTextAction("回今天", { onSelect(today) })
@@ -316,7 +350,7 @@ private fun RecordActions(
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Action("食物库", Icons.Rounded.Search, Modifier.weight(1f), onSearch, primary = true)
-            Action("AI 估算", Icons.Rounded.AutoAwesome, Modifier.weight(1f), onAi)
+            Action("AI 拍照", Icons.Rounded.AutoAwesome, Modifier.weight(1f), onAi)
             Action("手动记", Icons.Rounded.Edit, Modifier.weight(1f), onManual)
             if (onSaved != null) Action("常吃", Icons.Rounded.Bookmarks, Modifier.weight(1f), onSaved)
         }
@@ -416,6 +450,135 @@ private fun SavedMeals(
                     }
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RecentQuickAddRow(
+    recentMeals: List<MealEntry>,
+    mealType: MealType,
+    onQuickAdd: (MealEntry) -> Unit
+) {
+    val recent = remember(recentMeals) {
+        recentMeals.distinctBy { it.name.trim().lowercase() }.take(5)
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(QingLvColors.CardSurface)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "最近常吃 · 点一下记入${mealType.label}",
+                fontSize = 11.sp,
+                color = QingLvColors.InkMuted,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.height(7.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            recent.forEach { food ->
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(QingLvColors.InputSurface)
+                        .bounceClickable(pressedScale = 0.94f) { onQuickAdd(food) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = null,
+                        tint = QingLvColors.VioletPrimary,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = food.name,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = QingLvColors.InkPrimary,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "${food.calories}",
+                        fontSize = 10.sp,
+                        color = QingLvColors.InkMuted,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeeklyDietOverviewCard(state: HealthUiState, onClick: () -> Unit) {
+    val today = state.todayLogDate
+    val start = today.minusDays(6).toString()
+    val weekRows = remember(state.weeklySummaries, today) {
+        state.weeklySummaries.filter { it.date >= start && it.date <= today.toString() }
+    }
+    val loggedDays = weekRows.filter { it.caloriesIn > 0 || it.date in state.mealRecordDates }
+    val avgCalories = if (loggedDays.isNotEmpty()) loggedDays.sumOf { it.caloriesIn } / loggedDays.size else 0
+    CleanCard(
+        cornerRadius = 20.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .bounceClickable(pressedScale = 0.985f, onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(QingLvColors.VioletSoft),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.BarChart,
+                    contentDescription = null,
+                    tint = QingLvColors.VioletPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "本周饮食概览",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = QingLvColors.InkPrimary
+                )
+                Text(
+                    text = if (loggedDays.isEmpty()) {
+                        "近 7 天还没有饮食记录"
+                    } else {
+                        "记录 ${loggedDays.size} 天 · 日均 $avgCalories kcal"
+                    },
+                    fontSize = 11.sp,
+                    color = QingLvColors.InkMuted
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = "查看趋势",
+                tint = QingLvColors.InkMuted,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }

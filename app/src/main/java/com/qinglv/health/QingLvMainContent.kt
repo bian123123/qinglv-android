@@ -100,6 +100,7 @@ import com.qinglv.health.ui.screens.DietScreen
 import com.qinglv.health.ui.screens.GuidedWorkoutPlayer
 import com.qinglv.health.ui.screens.MilestonesScreen
 import com.qinglv.health.ui.screens.ProfileScreen
+import com.qinglv.health.ui.screens.RecordHabitsScreen
 import com.qinglv.health.ui.screens.SettingsScreen
 import com.qinglv.health.ui.screens.TodayScreen
 import com.qinglv.health.ui.screens.TrendsScreen
@@ -117,7 +118,8 @@ private enum class SecondaryPage(val depth: Int) {
     SETTINGS(1),
     BODY_DOSSIER(1),
     MILESTONES(1),
-    AI_SETTINGS(2)
+    AI_SETTINGS(2),
+    RECORD_HABITS(2)
 }
 
 @Composable
@@ -132,8 +134,13 @@ internal fun QingLvMainContent(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
+    val initialHomeTabOrdinal = remember {
+        runCatching { BottomTab.valueOf(uiState.goals.defaultHomeTab.name) }
+            .getOrDefault(BottomTab.TODAY)
+            .ordinal
+    }
     val pagerState = rememberPagerState(
-        initialPage = BottomTab.TODAY.ordinal,
+        initialPage = initialHomeTabOrdinal,
         pageCount = { BottomTab.entries.size }
     )
     // Hoisted above the secondary-page switch and pager so every page keeps its scroll position.
@@ -143,12 +150,14 @@ internal fun QingLvMainContent(
     val trendsListState = rememberLazyListState()
     val profileListState = rememberLazyListState()
     val settingsListState = rememberLazyListState()
+    val recordHabitsListState = rememberLazyListState()
     val aiSettingsListState = rememberLazyListState()
     val bodyDossierListState = rememberLazyListState()
     val milestonesListState = rememberLazyListState()
     val currentTab = BottomTab.entries[pagerState.currentPage]
     val hazeState = remember { HazeState() }
     var showSettingsPage by remember { mutableStateOf(false) }
+    var showRecordHabitsPage by remember { mutableStateOf(false) }
     var showAiSettingsPage by remember { mutableStateOf(false) }
     var showBodyDossierPage by remember { mutableStateOf(false) }
     var showMilestonesPage by remember { mutableStateOf(false) }
@@ -167,25 +176,31 @@ internal fun QingLvMainContent(
     var backupError by remember { mutableStateOf<String?>(null) }
     var waterCelebration by remember { mutableStateOf<WaterDrinkEvent?>(null) }
     val achievementQueue = remember { mutableStateListOf<AchievementEvent>() }
+    val haptics = LocalHapticFeedback.current
+    val hapticsEnabled = LocalHapticsEnabled.current
 
     fun handleAdjustWater(date: LocalDate, delta: Int, allowUndo: Boolean = false) {
         val currentCups = if (date == uiState.selectedDate) uiState.dayWaterCups else 0
         viewModel.adjustWaterForDate(date, delta)
         if (delta > 0) {
-            waterCelebration = WaterDrinkEvent(
-                newCups = (currentCups + delta).coerceAtMost(30),
-                targetCups = uiState.goals.dailyWaterCupsTarget.coerceAtLeast(1),
-                undoDate = date.takeIf { allowUndo }
-            )
+            val newCups = (currentCups + delta).coerceAtMost(30)
+            val target = uiState.goals.dailyWaterCupsTarget.coerceAtLeast(1)
+            if (uiState.goals.waterCelebrationEnabled) {
+                waterCelebration = WaterDrinkEvent(
+                    newCups = newCups,
+                    targetCups = target,
+                    undoDate = date.takeIf { allowUndo },
+                    cupSizeMl = uiState.goals.waterCupMl
+                )
+            }
+            if (uiState.goals.waterGoalHapticEnabled && hapticsEnabled && newCups == target) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            }
         }
     }
 
 
     TrackQingLvAchievements(uiState, achievementQueue)
-
-
-    val haptics = LocalHapticFeedback.current
-    val hapticsEnabled = LocalHapticsEnabled.current
     var lastSettledPage by remember { mutableStateOf(pagerState.settledPage) }
 
     LaunchedEffect(pagerState.settledPage) {
@@ -211,10 +226,11 @@ internal fun QingLvMainContent(
         }
     }
 
-    val inSecondaryPage = showSettingsPage || showAiSettingsPage || showBodyDossierPage || showMilestonesPage
+    val inSecondaryPage = showSettingsPage || showRecordHabitsPage || showAiSettingsPage || showBodyDossierPage || showMilestonesPage
     BackHandler(enabled = inSecondaryPage) {
         when {
             showAiSettingsPage -> showAiSettingsPage = false
+            showRecordHabitsPage -> showRecordHabitsPage = false
             showBodyDossierPage -> showBodyDossierPage = false
             showMilestonesPage -> showMilestonesPage = false
             else -> showSettingsPage = false
@@ -229,7 +245,7 @@ internal fun QingLvMainContent(
 
     LaunchedEffect(widgetAction, uiState.selectedDate, privacyLocked) {
         if (privacyLocked || widgetAction == null) return@LaunchedEffect
-        if (uiState.selectedDate != LocalDate.now()) {
+        if (uiState.selectedDate != uiState.todayLogDate) {
             viewModel.jumpToToday()
             return@LaunchedEffect
         }
@@ -237,17 +253,19 @@ internal fun QingLvMainContent(
             QingLvWidgetProvider.ACTION_QUICK_ADD -> {
                 showAiSettingsPage = false
                 showSettingsPage = false
+                showRecordHabitsPage = false
                 showBodyDossierPage = false
                 showMilestonesPage = false
-                viewModel.jumpToToday(); navigateToTab(BottomTab.TODAY); activeSheet = ActiveSheet.QuickHub(LocalDate.now())
+                viewModel.jumpToToday(); navigateToTab(BottomTab.TODAY); activeSheet = ActiveSheet.QuickHub(uiState.todayLogDate)
                 onWidgetActionConsumed()
             }
             QingLvWidgetProvider.ACTION_WEIGHT -> {
                 showAiSettingsPage = false
                 showSettingsPage = false
+                showRecordHabitsPage = false
                 showBodyDossierPage = false
                 showMilestonesPage = false
-                viewModel.jumpToToday(); navigateToTab(BottomTab.TODAY); activeSheet = ActiveSheet.WeightEditor(null, LocalDate.now())
+                viewModel.jumpToToday(); navigateToTab(BottomTab.TODAY); activeSheet = ActiveSheet.WeightEditor(null, uiState.todayLogDate)
                 onWidgetActionConsumed()
             }
         }
@@ -436,6 +454,7 @@ internal fun QingLvMainContent(
 
             val secondaryPage = when {
                 showAiSettingsPage -> SecondaryPage.AI_SETTINGS
+                showRecordHabitsPage -> SecondaryPage.RECORD_HABITS
                 showBodyDossierPage -> SecondaryPage.BODY_DOSSIER
                 showMilestonesPage -> SecondaryPage.MILESTONES
                 showSettingsPage -> SecondaryPage.SETTINGS
@@ -486,6 +505,12 @@ internal fun QingLvMainContent(
                         onBack = { showMilestonesPage = false },
                         listState = milestonesListState
                     )
+                    SecondaryPage.RECORD_HABITS -> RecordHabitsScreen(
+                        uiState = uiState,
+                        onBack = { showRecordHabitsPage = false },
+                        onUpdateGoals = viewModel::updateGoals,
+                        listState = recordHabitsListState
+                    )
                     SecondaryPage.SETTINGS -> SettingsScreen(
                         uiState = uiState,
                         onBack = { showSettingsPage = false },
@@ -496,6 +521,7 @@ internal fun QingLvMainContent(
                                 viewModel.updateGoals(uiState.goals.copy(weightUnit = unit))
                             }
                         },
+                        onOpenRecordHabits = { showRecordHabitsPage = true },
                         deepSeekKeyVersion = deepSeekKeyVersion,
                         webDavVersion = webDavVersion,
                         onOpenDeepSeek = { showAiSettingsPage = true },
@@ -536,7 +562,12 @@ internal fun QingLvMainContent(
                                     onOpenQuickAdd = { activeSheet = ActiveSheet.QuickHub(uiState.selectedDate) },
                                     onOpenDailyStatus = { activeSheet = ActiveSheet.DailyStatusEditor(uiState.selectedDate) },
                                     onAddWeight = { activeSheet = ActiveSheet.WeightEditor(null, uiState.selectedDate) },
-                                    onAddMeal = { activeSheet = ActiveSheet.FoodSearch(defaultMealTypeForNow(), uiState.selectedDate) },
+                                    onAddMeal = {
+                                        activeSheet = ActiveSheet.FoodSearch(
+                                            defaultMealTypeForNow(uiState.goals.defaultMealMode),
+                                            uiState.selectedDate
+                                        )
+                                    },
                                     onAddWorkout = { activeSheet = ActiveSheet.WorkoutEditor(null, uiState.selectedDate) },
                                     onOpenTrends = { navigateToTab(BottomTab.TRENDS) },
                                     onOpenProfileTab = { navigateToTab(BottomTab.PROFILE) },
@@ -644,12 +675,13 @@ internal fun QingLvMainContent(
                                         showUndoSnackbar("已删除饮食「${entry.name}」")
                                     },
                                     onAdjustWater = { handleAdjustWater(uiState.selectedDate, it) },
+                                    onOpenTrends = { navigateToTab(BottomTab.TRENDS) },
                                     listState = dietListState
                                 )
 
                                 BottomTab.TRENDS -> TrendsScreen(
                                     uiState = uiState,
-                                    onAddWeight = { activeSheet = ActiveSheet.WeightEditor(null, LocalDate.now()) },
+                                    onAddWeight = { activeSheet = ActiveSheet.WeightEditor(null, uiState.todayLogDate) },
                                     onEditWeight = { activeSheet = ActiveSheet.WeightEditor(it) },
                                     onDeleteWeight = { entry ->
                                         val label = WeightConverter.formatWithUnit(entry.weightKg, uiState.weightUnit)

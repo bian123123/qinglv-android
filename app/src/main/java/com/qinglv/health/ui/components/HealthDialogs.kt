@@ -83,7 +83,8 @@ fun QuickAddHubSheet(
     onSelectFoodSearch: () -> Unit,
     onSelectDailyStatus: () -> Unit,
     onAddWaterCup: () -> Unit,
-    recordDate: LocalDate = LocalDate.now()
+    recordDate: LocalDate = LocalDate.now(),
+    waterCupMl: Int = 250
 ) {
     QingLvBottomSheet(onDismissRequest = onDismiss) {
         Text(
@@ -140,7 +141,7 @@ fun QuickAddHubSheet(
             QuickActionTile(
                 modifier = Modifier.weight(1f),
                 title = "喝水 +1 杯",
-                subtitle = "约 250 ml",
+                subtitle = "约 ${waterCupMl} ml",
                 icon = Icons.Rounded.LocalDrink,
                 bgColor = QingLvColors.SkySoft,
                 iconTint = QingLvColors.SkyInk,

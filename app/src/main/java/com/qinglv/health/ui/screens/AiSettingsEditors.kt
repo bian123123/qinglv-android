@@ -1,6 +1,9 @@
 package com.qinglv.health.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -9,30 +12,40 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qinglv.health.data.AiAssistantConfig
@@ -40,15 +53,20 @@ import com.qinglv.health.data.AiLimitsConfig
 import com.qinglv.health.data.AiModelConfig
 import com.qinglv.health.data.AiProviderConfig
 import com.qinglv.health.data.AiProviderPreset
+import com.qinglv.health.data.AiRemoteModel
+import com.qinglv.health.data.DeepSeekClient
 import com.qinglv.health.ui.components.CleanCard
 import com.qinglv.health.ui.components.PrimaryLimeButton
+import com.qinglv.health.ui.components.QingLvBottomSheet
 import com.qinglv.health.ui.components.QingLvDialog
 import com.qinglv.health.ui.components.SoftChip
 import com.qinglv.health.ui.components.SoftIconButton
 import com.qinglv.health.ui.components.SoftInputField
 import com.qinglv.health.ui.components.SoftSwitch
 import com.qinglv.health.ui.components.SoftTextAction
+import com.qinglv.health.ui.components.bounceClickable
 import com.qinglv.health.ui.theme.QingLvColors
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun ManageService(
@@ -58,11 +76,37 @@ internal fun ManageService(
     onEdit: () -> Unit,
     onModel: (AiModelConfig?) -> Unit,
     onSelect: (AiModelConfig) -> Unit,
-    onRemove: (AiAssistantConfig, Boolean) -> Unit
+    onRemove: (AiAssistantConfig, Boolean) -> Unit,
+    onAddModels: (List<AiModelConfig>) -> Unit = {}
 ) {
     var removeModel by remember { mutableStateOf<AiModelConfig?>(null) }
     var removeService by remember { mutableStateOf(false) }
+    var loadingModels by remember { mutableStateOf(false) }
+    var remoteModels by remember { mutableStateOf<List<AiRemoteModel>>(emptyList()) }
+    var showModelPicker by remember { mutableStateOf(false) }
+    var modelListError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     val current = config.findDefaultPair()
+
+    fun fetchProviderModels() {
+        if (loadingModels) return
+        if (!provider.hasApiKey) {
+            modelListError = "请先填写 API Key 后再获取模型列表"
+            return
+        }
+        loadingModels = true
+        modelListError = null
+        scope.launch {
+            DeepSeekClient.fetchModels(provider.baseUrl, provider.apiKey, provider.name)
+                .onSuccess { models ->
+                    remoteModels = models
+                    showModelPicker = true
+                }
+                .onFailure { modelListError = it.message ?: "获取模型列表失败" }
+            loadingModels = false
+        }
+    }
+
     SheetHeading(provider.name, onBack)
     CleanCard {
         SettingsRow(
@@ -72,9 +116,25 @@ internal fun ManageService(
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("模型列表", Modifier.weight(1f), color = QingLvColors.InkPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-        SoftTextAction("＋ 添加模型", { onModel(null) }, containerColor = QingLvColors.VioletSoft)
+        SoftTextAction(
+            if (loadingModels) "获取中…" else "获取模型",
+            { fetchProviderModels() },
+            enabled = !loadingModels,
+            containerColor = QingLvColors.SkySoft,
+            contentColor = QingLvColors.SkyInk,
+            horizontalPadding = 8.dp
+        )
+        Spacer(Modifier.size(4.dp))
+        SoftTextAction(
+            "＋ 添加模型",
+            { onModel(null) },
+            containerColor = QingLvColors.VioletSoft,
+            horizontalPadding = 8.dp
+        )
     }
-    if (provider.models.isEmpty()) AiHint("还没有模型，请添加服务商提供的模型 ID。")
+    if (loadingModels) AiHint("正在向 ${provider.name} 请求可用模型列表…")
+    modelListError?.let { AiHint(it, true) }
+    if (provider.models.isEmpty()) AiHint("还没有模型，可自动获取或手动添加服务商提供的模型 ID。")
     provider.models.forEach { model ->
         val active = current?.first?.id == provider.id && current.second.id == model.id
         CleanCard {
@@ -121,6 +181,170 @@ internal fun ManageService(
                 else "将移除 ${removeModel?.effectiveName}。$effect"
             )
         }
+    }
+    if (showModelPicker) {
+        RemoteModelPickerSheet(
+            providerName = provider.name,
+            remoteModels = remoteModels,
+            existingModelIds = provider.models.map { it.modelId }.toSet(),
+            onDismiss = { showModelPicker = false },
+            onConfirm = { added ->
+                showModelPicker = false
+                onAddModels(added)
+            }
+        )
+    }
+}
+
+private fun inferVisionSupport(modelId: String): Boolean {
+    val id = modelId.lowercase()
+    return listOf(
+        "vision", "vl", "gpt-4o", "gpt-4.1", "gemini", "glm-4v",
+        "omni", "claude-3", "claude-4", "deepseek-flash"
+    ).any { id.contains(it) }
+}
+
+@Composable
+private fun RemoteModelPickerSheet(
+    providerName: String,
+    remoteModels: List<AiRemoteModel>,
+    existingModelIds: Set<String>,
+    onDismiss: () -> Unit,
+    onConfirm: (List<AiModelConfig>) -> Unit
+) {
+    var selectedIds by remember(remoteModels) { mutableStateOf(emptySet<String>()) }
+    val available = remoteModels.filter { it.id !in existingModelIds }
+    val allSelected = available.isNotEmpty() && available.all { it.id in selectedIds }
+
+    QingLvBottomSheet(
+        onDismissRequest = onDismiss,
+        contentHorizontalPadding = 20.dp
+    ) {
+        SheetHeading("获取模型列表", onDismiss)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                AiHint("$providerName · 共 ${remoteModels.size} 个模型，勾选后添加到我的模型")
+            }
+            SoftTextAction(
+                if (allSelected) "取消全选" else "全选",
+                {
+                    selectedIds = if (allSelected) emptySet() else available.map { it.id }.toSet()
+                },
+                enabled = available.isNotEmpty(),
+                containerColor = QingLvColors.VioletSoft,
+                horizontalPadding = 8.dp
+            )
+        }
+        Spacer(Modifier.size(8.dp))
+        CleanCard {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp)
+            ) {
+                remoteModels.forEachIndexed { idx, model ->
+                    val existing = model.id in existingModelIds
+                    val selected = model.id in selectedIds
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .bounceClickable(enabled = !existing, pressedScale = 0.98f) {
+                                if (!existing) {
+                                    selectedIds = if (selected) selectedIds - model.id else selectedIds + model.id
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (existing) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(QingLvColors.MintSoft)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "已添加",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = QingLvColors.MintInk
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .background(if (selected) QingLvColors.VioletPrimary else Color.Transparent)
+                                    .border(
+                                        1.5.dp,
+                                        if (selected) QingLvColors.VioletPrimary else QingLvColors.DividerLight,
+                                        CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (selected) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "已选择",
+                                        tint = QingLvColors.OnVioletPrimary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.size(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = model.id,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (existing) QingLvColors.InkMuted else QingLvColors.InkPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (model.ownedBy.isNotBlank()) {
+                                Text(
+                                    text = "由 ${model.ownedBy} 提供",
+                                    fontSize = 11.sp,
+                                    color = QingLvColors.InkMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                    if (idx < remoteModels.lastIndex) {
+                        HorizontalDivider(
+                            color = QingLvColors.DividerLight,
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.size(10.dp))
+        AiHint("识图能力会根据模型名称自动判断，添加后可在模型编辑中修改。")
+        Spacer(Modifier.size(14.dp))
+        PrimaryLimeButton(
+            text = if (selectedIds.isEmpty()) "请选择要添加的模型" else "添加所选（${selectedIds.size}）",
+            enabled = selectedIds.isNotEmpty()
+        ) {
+            val models = remoteModels
+                .filter { it.id in selectedIds }
+                .map { model ->
+                    AiModelConfig(
+                        modelId = model.id,
+                        supportsVision = inferVisionSupport(model.id)
+                    )
+                }
+            onConfirm(models)
+        }
+        Spacer(Modifier.size(4.dp))
     }
 }
 

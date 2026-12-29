@@ -224,7 +224,7 @@ fun HealthRepository.getLoggedDates(): Set<String> {
 
 fun HealthRepository.getGoals(): UserGoals {
     dbHelper.readableDatabase.rawQuery(
-        "SELECT height_cm, target_weight_kg, daily_calorie_target, daily_exercise_minutes_target, daily_water_cups_target, badge_char, weight_unit, theme_mode, onboarding_done, avatar_id, nickname, haptics_enabled, gender, birth_year, activity_level FROM goals WHERE id = 1",
+        "SELECT height_cm, target_weight_kg, daily_calorie_target, daily_exercise_minutes_target, daily_water_cups_target, badge_char, weight_unit, theme_mode, onboarding_done, avatar_id, nickname, haptics_enabled, gender, birth_year, activity_level, water_cup_ml, week_starts_on_monday, default_home_tab, default_meal_mode, guided_valid_seconds, default_guided_work_seconds, default_guided_rest_seconds, auto_save_guided, guided_sound_enabled, default_workout_category, default_workout_minutes, weight_default_note, water_celebration_enabled, water_goal_haptic_enabled, day_start_hour, return_to_today_on_open, timeline_latest_first, time_format_24h, home_show_hero, home_show_quick_records, home_show_daily_status, macro_preset FROM goals WHERE id = 1",
         null
     ).use { c ->
         if (c.moveToFirst()) {
@@ -237,6 +237,19 @@ fun HealthRepository.getGoals(): UserGoals {
             val birthYear = if (c.isNull(13)) null else c.getInt(13)
             val activity = runCatching { ActivityLevel.valueOf(c.getString(14)) }
                 .getOrDefault(ActivityLevel.LIGHT)
+            val cupMl = c.getInt(15).let { if (it in WATER_CUP_OPTIONS) it else 250 }
+            val weekStartsMonday = c.getInt(16) == 1
+            val homeTab = runCatching { HomeTabPreference.valueOf(c.getString(17)) }
+                .getOrDefault(HomeTabPreference.TODAY)
+            val mealMode = runCatching { MealDefaultMode.valueOf(c.getString(18)) }
+                .getOrDefault(MealDefaultMode.AUTO)
+            val guidedValid = c.getInt(19).let { if (it in listOf(15, 30, 60)) it else 15 }
+            val defaultGuidedWork = c.getInt(20).coerceIn(15, 180)
+            val defaultGuidedRest = c.getInt(21).coerceIn(5, 60)
+            val defaultCategory = runCatching { WorkoutCategory.valueOf(c.getString(24)) }
+                .getOrDefault(WorkoutCategory.CARDIO)
+            val defaultMinutes = c.getInt(25).let { if (it in listOf(15, 30, 45, 60)) it else 30 }
+            val dayStart = c.getInt(29).let { if (it in 0..6) it else 0 }
             return UserGoals(
                 heightCm = c.getFloat(0),
                 targetWeightKg = c.getFloat(1),
@@ -252,12 +265,37 @@ fun HealthRepository.getGoals(): UserGoals {
                 hapticsEnabled = c.getInt(11) == 1,
                 gender = gender,
                 birthYear = birthYear,
-                activityLevel = activity
+                activityLevel = activity,
+                waterCupMl = cupMl,
+                weekStartsOnMonday = weekStartsMonday,
+                defaultHomeTab = homeTab,
+                defaultMealMode = mealMode,
+                guidedValidSeconds = guidedValid,
+                defaultGuidedWorkSeconds = defaultGuidedWork,
+                defaultGuidedRestSeconds = defaultGuidedRest,
+                autoSaveGuided = c.getInt(22) == 1,
+                guidedSoundEnabled = c.getInt(23) == 1,
+                defaultWorkoutCategory = defaultCategory,
+                defaultWorkoutMinutes = defaultMinutes,
+                weightDefaultNote = c.getString(26).orEmpty(),
+                waterCelebrationEnabled = c.getInt(27) == 1,
+                waterGoalHapticEnabled = c.getInt(28) == 1,
+                dayStartHour = dayStart,
+                returnToTodayOnOpen = c.getInt(30) == 1,
+                timelineLatestFirst = c.getInt(31) == 1,
+                timeFormat24h = c.getInt(32) == 1,
+                homeShowHero = c.getInt(33) == 1,
+                homeShowQuickRecords = c.getInt(34) == 1,
+                homeShowDailyStatus = c.getInt(35) == 1,
+                macroPreset = runCatching { MacroRatioPreset.valueOf(c.getString(36)) }
+                    .getOrDefault(MacroRatioPreset.BALANCED)
             )
         }
     }
     return UserGoals()
 }
+
+val WATER_CUP_OPTIONS = listOf(200, 250, 300, 500)
 
 fun HealthRepository.saveGoals(goals: UserGoals) {
     val values = ContentValues().apply {
@@ -277,6 +315,28 @@ fun HealthRepository.saveGoals(goals: UserGoals) {
         put("gender", goals.gender.name)
         if (goals.birthYear != null) put("birth_year", goals.birthYear) else putNull("birth_year")
         put("activity_level", goals.activityLevel.name)
+        put("water_cup_ml", if (goals.waterCupMl in WATER_CUP_OPTIONS) goals.waterCupMl else 250)
+        put("week_starts_on_monday", if (goals.weekStartsOnMonday) 1 else 0)
+        put("default_home_tab", goals.defaultHomeTab.name)
+        put("default_meal_mode", goals.defaultMealMode.name)
+        put("guided_valid_seconds", if (goals.guidedValidSeconds in listOf(15, 30, 60)) goals.guidedValidSeconds else 15)
+        put("default_guided_work_seconds", goals.defaultGuidedWorkSeconds.coerceIn(15, 180))
+        put("default_guided_rest_seconds", goals.defaultGuidedRestSeconds.coerceIn(5, 60))
+        put("auto_save_guided", if (goals.autoSaveGuided) 1 else 0)
+        put("guided_sound_enabled", if (goals.guidedSoundEnabled) 1 else 0)
+        put("default_workout_category", goals.defaultWorkoutCategory.name)
+        put("default_workout_minutes", if (goals.defaultWorkoutMinutes in listOf(15, 30, 45, 60)) goals.defaultWorkoutMinutes else 30)
+        put("weight_default_note", goals.weightDefaultNote)
+        put("water_celebration_enabled", if (goals.waterCelebrationEnabled) 1 else 0)
+        put("water_goal_haptic_enabled", if (goals.waterGoalHapticEnabled) 1 else 0)
+        put("day_start_hour", goals.dayStartHour.coerceIn(0, 6))
+        put("return_to_today_on_open", if (goals.returnToTodayOnOpen) 1 else 0)
+        put("timeline_latest_first", if (goals.timelineLatestFirst) 1 else 0)
+        put("time_format_24h", if (goals.timeFormat24h) 1 else 0)
+        put("home_show_hero", if (goals.homeShowHero) 1 else 0)
+        put("home_show_quick_records", if (goals.homeShowQuickRecords) 1 else 0)
+        put("home_show_daily_status", if (goals.homeShowDailyStatus) 1 else 0)
+        put("macro_preset", goals.macroPreset.name)
     }
     dbHelper.writableDatabase.insertWithOnConflict(
         "goals",

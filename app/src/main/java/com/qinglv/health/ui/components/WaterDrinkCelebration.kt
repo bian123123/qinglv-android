@@ -44,7 +44,8 @@ data class WaterDrinkEvent(
     val id: Long = System.nanoTime(),
     val newCups: Int,
     val targetCups: Int,
-    val undoDate: LocalDate? = null
+    val undoDate: LocalDate? = null,
+    val cupSizeMl: Int = 250
 )
 
 @Composable
@@ -112,14 +113,14 @@ fun WaterDrinkCelebrationDialog(
                         .width(212.dp)
                         .aspectRatio(1f)
                 )
-                WaterSummary(event.newCups, target)
+                WaterSummary(event.newCups, target, event.cupSizeMl)
             }
         }
     }
 }
 
 @Composable
-private fun WaterSummary(cups: Int, target: Int) {
+private fun WaterSummary(cups: Int, target: Int, cupSizeMl: Int) {
     val shape = RoundedCornerShape(26.dp)
     Column(
         modifier = Modifier
@@ -131,7 +132,7 @@ private fun WaterSummary(cups: Int, target: Int) {
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = if (cups == target) "饮水达标" else "+250 ml",
+            text = if (cups == target) "饮水达标" else "+${cupSizeMl} ml",
             fontSize = 24.sp,
             lineHeight = 30.sp,
             fontWeight = FontWeight.Bold,
@@ -139,7 +140,7 @@ private fun WaterSummary(cups: Int, target: Int) {
             textAlign = TextAlign.Center
         )
         Text(
-            text = "$cups / $target 杯  ·  累计 ${cups * 250} ml",
+            text = "$cups / $target 杯  ·  累计 ${cups * cupSizeMl} ml",
             fontSize = 13.sp,
             lineHeight = 20.sp,
             color = Color(0xFFE1DEFA),

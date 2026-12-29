@@ -67,6 +67,41 @@ internal object BackupValidator {
             integer(goals, "birthYear", 1900, 2030)
         if (goals.has("activityLevel"))
             enumValue(goals, "activityLevel", ActivityLevel.entries.map { it.name })
+        if (goals.has("waterCupMl")) {
+            integer(goals, "waterCupMl", 100, 1000)
+            require(goals.getInt("waterCupMl") in WATER_CUP_OPTIONS) { "饮水杯容量无效" }
+        }
+        if (goals.has("weekStartsOnMonday")) boolean(goals, "weekStartsOnMonday")
+        if (goals.has("defaultHomeTab"))
+            enumValue(goals, "defaultHomeTab", HomeTabPreference.entries.map { it.name })
+        if (goals.has("defaultMealMode"))
+            enumValue(goals, "defaultMealMode", MealDefaultMode.entries.map { it.name })
+        if (goals.has("guidedValidSeconds")) {
+            integer(goals, "guidedValidSeconds", 15, 60)
+            require(goals.getInt("guidedValidSeconds") in listOf(15, 30, 60)) { "跟练有效时长无效" }
+        }
+        if (goals.has("defaultGuidedWorkSeconds")) integer(goals, "defaultGuidedWorkSeconds", 15, 180)
+        if (goals.has("defaultGuidedRestSeconds")) integer(goals, "defaultGuidedRestSeconds", 5, 60)
+        if (goals.has("autoSaveGuided")) boolean(goals, "autoSaveGuided")
+        if (goals.has("guidedSoundEnabled")) boolean(goals, "guidedSoundEnabled")
+        if (goals.has("defaultWorkoutCategory"))
+            enumValue(goals, "defaultWorkoutCategory", WorkoutCategory.entries.map { it.name })
+        if (goals.has("defaultWorkoutMinutes")) {
+            integer(goals, "defaultWorkoutMinutes", 15, 60)
+            require(goals.getInt("defaultWorkoutMinutes") in listOf(15, 30, 45, 60)) { "默认运动时长无效" }
+        }
+        if (goals.has("weightDefaultNote")) string(goals, "weightDefaultNote")
+        if (goals.has("waterCelebrationEnabled")) boolean(goals, "waterCelebrationEnabled")
+        if (goals.has("waterGoalHapticEnabled")) boolean(goals, "waterGoalHapticEnabled")
+        if (goals.has("dayStartHour")) integer(goals, "dayStartHour", 0, 6)
+        if (goals.has("returnToTodayOnOpen")) boolean(goals, "returnToTodayOnOpen")
+        if (goals.has("timelineLatestFirst")) boolean(goals, "timelineLatestFirst")
+        if (goals.has("timeFormat24h")) boolean(goals, "timeFormat24h")
+        if (goals.has("homeShowHero")) boolean(goals, "homeShowHero")
+        if (goals.has("homeShowQuickRecords")) boolean(goals, "homeShowQuickRecords")
+        if (goals.has("homeShowDailyStatus")) boolean(goals, "homeShowDailyStatus")
+        if (goals.has("macroPreset"))
+            enumValue(goals, "macroPreset", MacroRatioPreset.entries.map { it.name })
 
         fun records(key: String, required: Boolean = true, validateRow: (JSONObject) -> String?): Int? {
             if (!root.has(key)) {

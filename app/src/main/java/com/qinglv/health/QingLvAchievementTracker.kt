@@ -30,7 +30,7 @@ internal fun TrackQingLvAchievements(
             exerciseGoalReached = reached
             return@LaunchedEffect
         }
-        if (!exerciseGoalReached && reached && date == LocalDate.now()) {
+        if (!exerciseGoalReached && reached && date == uiState.todayLogDate) {
             achievementQueue.add(
                 AchievementEvent(
                     eyebrow = "今日运动目标达成",
@@ -51,7 +51,7 @@ internal fun TrackQingLvAchievements(
             val added = uiState.allWeights.filter { it.id !in previousIds }
             val target = uiState.goals.targetWeightKg
             val entry = added.singleOrNull()
-            if (entry != null && entry.date == LocalDate.now().toString() &&
+            if (entry != null && entry.date == uiState.todayLogDate.toString() &&
                 target > 0f && abs(entry.weightKg - target) < 0.05f
             ) {
                 achievementQueue.add(

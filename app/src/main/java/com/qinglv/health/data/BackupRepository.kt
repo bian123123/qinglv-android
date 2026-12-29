@@ -39,6 +39,28 @@ private fun HealthRepository.exportBackupSnapshot(): String {
         put("gender", goals.gender.name)
         if (goals.birthYear != null) put("birthYear", goals.birthYear)
         put("activityLevel", goals.activityLevel.name)
+        put("waterCupMl", goals.waterCupMl)
+        put("weekStartsOnMonday", goals.weekStartsOnMonday)
+        put("defaultHomeTab", goals.defaultHomeTab.name)
+        put("defaultMealMode", goals.defaultMealMode.name)
+        put("guidedValidSeconds", goals.guidedValidSeconds)
+        put("defaultGuidedWorkSeconds", goals.defaultGuidedWorkSeconds)
+        put("defaultGuidedRestSeconds", goals.defaultGuidedRestSeconds)
+        put("autoSaveGuided", goals.autoSaveGuided)
+        put("guidedSoundEnabled", goals.guidedSoundEnabled)
+        put("defaultWorkoutCategory", goals.defaultWorkoutCategory.name)
+        put("defaultWorkoutMinutes", goals.defaultWorkoutMinutes)
+        put("weightDefaultNote", goals.weightDefaultNote)
+        put("waterCelebrationEnabled", goals.waterCelebrationEnabled)
+        put("waterGoalHapticEnabled", goals.waterGoalHapticEnabled)
+        put("dayStartHour", goals.dayStartHour)
+        put("returnToTodayOnOpen", goals.returnToTodayOnOpen)
+        put("timelineLatestFirst", goals.timelineLatestFirst)
+        put("timeFormat24h", goals.timeFormat24h)
+        put("homeShowHero", goals.homeShowHero)
+        put("homeShowQuickRecords", goals.homeShowQuickRecords)
+        put("homeShowDailyStatus", goals.homeShowDailyStatus)
+        put("macroPreset", goals.macroPreset.name)
     })
 
     val weightsArr = JSONArray()
@@ -207,6 +229,17 @@ fun HealthRepository.importBackupJson(jsonString: String): Boolean = runCatching
             val birthYear = if (g.has("birthYear") && !g.isNull("birthYear")) g.optInt("birthYear") else null
             val activity = runCatching { ActivityLevel.valueOf(g.optString("activityLevel", ActivityLevel.LIGHT.name)) }
                 .getOrDefault(ActivityLevel.LIGHT)
+            val cupMl = g.optInt("waterCupMl", 250).let { if (it in WATER_CUP_OPTIONS) it else 250 }
+            val homeTab = runCatching { HomeTabPreference.valueOf(g.optString("defaultHomeTab", HomeTabPreference.TODAY.name)) }
+                .getOrDefault(HomeTabPreference.TODAY)
+            val mealMode = runCatching { MealDefaultMode.valueOf(g.optString("defaultMealMode", MealDefaultMode.AUTO.name)) }
+                .getOrDefault(MealDefaultMode.AUTO)
+            val guidedValid = g.optInt("guidedValidSeconds", 15).let { if (it in listOf(15, 30, 60)) it else 15 }
+            val defaultCategory = runCatching {
+                WorkoutCategory.valueOf(g.optString("defaultWorkoutCategory", WorkoutCategory.CARDIO.name))
+            }.getOrDefault(WorkoutCategory.CARDIO)
+            val defaultMinutes = g.optInt("defaultWorkoutMinutes", 30).let { if (it in listOf(15, 30, 45, 60)) it else 30 }
+            val dayStart = g.optInt("dayStartHour", 0).coerceIn(0, 6)
             saveGoals(
                 UserGoals(
                     heightCm = g.optDouble("heightCm", 170.0).toFloat(),
@@ -223,7 +256,31 @@ fun HealthRepository.importBackupJson(jsonString: String): Boolean = runCatching
                     hapticsEnabled = g.optBoolean("hapticsEnabled", true),
                     gender = gender,
                     birthYear = birthYear,
-                    activityLevel = activity
+                    activityLevel = activity,
+                    waterCupMl = cupMl,
+                    weekStartsOnMonday = g.optBoolean("weekStartsOnMonday", true),
+                    defaultHomeTab = homeTab,
+                    defaultMealMode = mealMode,
+                    guidedValidSeconds = guidedValid,
+                    defaultGuidedWorkSeconds = g.optInt("defaultGuidedWorkSeconds", 40).coerceIn(15, 180),
+                    defaultGuidedRestSeconds = g.optInt("defaultGuidedRestSeconds", 15).coerceIn(5, 60),
+                    autoSaveGuided = g.optBoolean("autoSaveGuided", true),
+                    guidedSoundEnabled = g.optBoolean("guidedSoundEnabled", true),
+                    defaultWorkoutCategory = defaultCategory,
+                    defaultWorkoutMinutes = defaultMinutes,
+                    weightDefaultNote = g.optString("weightDefaultNote", "晨起空腹称重"),
+                    waterCelebrationEnabled = g.optBoolean("waterCelebrationEnabled", true),
+                    waterGoalHapticEnabled = g.optBoolean("waterGoalHapticEnabled", true),
+                    dayStartHour = dayStart,
+                    returnToTodayOnOpen = g.optBoolean("returnToTodayOnOpen", true),
+                    timelineLatestFirst = g.optBoolean("timelineLatestFirst", true),
+                    timeFormat24h = g.optBoolean("timeFormat24h", true),
+                    homeShowHero = g.optBoolean("homeShowHero", true),
+                    homeShowQuickRecords = g.optBoolean("homeShowQuickRecords", true),
+                    homeShowDailyStatus = g.optBoolean("homeShowDailyStatus", true),
+                    macroPreset = runCatching {
+                        MacroRatioPreset.valueOf(g.optString("macroPreset", MacroRatioPreset.BALANCED.name))
+                    }.getOrDefault(MacroRatioPreset.BALANCED)
                 )
             )
         }

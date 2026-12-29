@@ -75,6 +75,7 @@ fun SoftInputField(
     enabled: Boolean = true,
     isError: Boolean = false,
     leadingIcon: ImageVector? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
     showClearButton: Boolean = false,
     visualTransformation: VisualTransformation = VisualTransformation.None
 ) {
@@ -111,7 +112,14 @@ fun SoftInputField(
                 .background(QingLvColors.InputSurface)
                 .border(1.5.dp, borderColor, RoundedCornerShape(16.dp))
                 .heightIn(min = 48.dp)
-                .padding(start = 14.dp, end = if (showClearButton && enabled) 0.dp else 14.dp),
+                .padding(
+                    start = 14.dp,
+                    end = when {
+                        trailingIcon != null -> 2.dp
+                        showClearButton && enabled -> 0.dp
+                        else -> 14.dp
+                    }
+                ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (leadingIcon != null) {
@@ -154,7 +162,9 @@ fun SoftInputField(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            if (showClearButton && enabled) {
+            if (trailingIcon != null) {
+                trailingIcon()
+            } else if (showClearButton && enabled) {
                 if (value.isNotEmpty()) {
                     SoftIconButton(
                         icon = Icons.Rounded.Close,

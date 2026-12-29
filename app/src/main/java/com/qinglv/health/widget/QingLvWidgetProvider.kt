@@ -28,7 +28,9 @@ class QingLvWidgetProvider : AppWidgetProvider() {
                     if (!PrivacySettings.isEnabled(app)) {
                         val repo = HealthRepository(app)
                         try {
-                            repo.adjustWaterCups(LocalDate.now().toString(), 1)
+                            val goals = repo.getGoals()
+                            val today = effectiveLogDate(dayStartHour = goals.dayStartHour).toString()
+                            repo.adjustWaterCups(today, 1)
                         } finally {
                             repo.close()
                         }
@@ -110,7 +112,7 @@ class QingLvWidgetProvider : AppWidgetProvider() {
                     val repo = HealthRepository(context)
                     try {
                         val goals = repo.getGoals()
-                        val today = LocalDate.now().toString()
+                        val today = effectiveLogDate(dayStartHour = goals.dayStartHour).toString()
                         val weight = repo.getAllWeights().lastOrNull()
                         val weightLabel = if (weight == null) "最近体重"
                             else if (weight.date == today) "今日体重"

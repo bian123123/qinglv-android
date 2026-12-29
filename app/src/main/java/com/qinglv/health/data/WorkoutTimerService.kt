@@ -53,6 +53,10 @@ internal class WorkoutRuntime private constructor(context: Context) {
     private var ticker: Job? = null
     private var cueSecond = -1
     @Volatile var hapticsEnabled: Boolean = true
+    @Volatile var soundEnabled: Boolean = true
+    @Volatile var guidedValidMs: Long = 15_000L
+    @Volatile var autoSaveGuided: Boolean = true
+    @Volatile var dayStartHour: Int = 0
 
     init {
         if (stateFlow.value?.completed == true && pending == null) finish(log = true)
@@ -64,7 +68,8 @@ internal class WorkoutRuntime private constructor(context: Context) {
         if (!canStart()) return
         set(WorkoutTimerState(
             mode = WorkoutTimerMode.FREE, preset = preset,
-            phaseAnchorMs = SystemClock.elapsedRealtime(), sessionDate = LocalDate.now().toString(),
+            phaseAnchorMs = SystemClock.elapsedRealtime(),
+            sessionDate = effectiveLogDate(dayStartHour = dayStartHour).toString(),
             createdAt = System.currentTimeMillis(), bootCount = store.bootCount()
         ))
         startTicking()
@@ -75,7 +80,8 @@ internal class WorkoutRuntime private constructor(context: Context) {
         set(WorkoutTimerState(
             mode = WorkoutTimerMode.GUIDED, preset = HealthPresets.workouts.first(),
             exercises = exercises.toList(), phaseRemainingMs = exercises.first().workSeconds * 1000L,
-            phaseAnchorMs = SystemClock.elapsedRealtime(), sessionDate = LocalDate.now().toString(),
+            phaseAnchorMs = SystemClock.elapsedRealtime(),
+            sessionDate = effectiveLogDate(dayStartHour = dayStartHour).toString(),
             createdAt = System.currentTimeMillis(), bootCount = store.bootCount()
         ))
         cue(strong = false)
@@ -120,8 +126,10 @@ internal class WorkoutRuntime private constructor(context: Context) {
     fun finish(log: Boolean) {
         val current = stateFlow.value ?: return
         val s = WorkoutClock.advance(current, SystemClock.elapsedRealtime())
-        val threshold = if (s.mode == WorkoutTimerMode.GUIDED && !s.completed) 15_000L else 1_000L
-        if (log && s.activeMs >= threshold) {
+        val autoSaveDisabled = s.mode == WorkoutTimerMode.GUIDED && !autoSaveGuided
+        val threshold = if (s.mode == WorkoutTimerMode.GUIDED && !s.completed) guidedValidMs else 1_000L
+        val shouldLog = log && !autoSaveDisabled
+        if (shouldLog && s.activeMs >= threshold) {
             val mins = ((s.activeMs + 59_999L) / 60_000L).toInt().coerceAtLeast(1)
             val free = s.mode == WorkoutTimerMode.FREE
             val category = if (free) s.preset.category else s.exercises.indices.maxByOrNull { s.exerciseWorkMs.getOrElse(it) { 0L } }
@@ -158,7 +166,7 @@ internal class WorkoutRuntime private constructor(context: Context) {
         } else {
             set(null)
             ticker?.cancel(); ticker = null
-            if (log) message("有效运动时间过短，未自动记录")
+            if (shouldLog) message("有效运动时间过短，未自动记录")
         }
     }
 
@@ -224,6 +232,7 @@ internal class WorkoutRuntime private constructor(context: Context) {
     private fun message(text: String) { eventFlow.value = ++eventId to text }
 
     private fun tone(type: Int, duration: Int, volume: Int) {
+        if (!soundEnabled) return
         runCatching {
             val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, volume)
             tg.startTone(type, duration)

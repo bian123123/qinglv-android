@@ -289,7 +289,7 @@ fun GoalsSettingsSheet(
         SoftInputField(
             value = waterText,
             onValueChange = { waterText = it },
-            label = "饮水目标 (杯，每杯 250ml)",
+            label = "饮水目标 (杯，每杯 ${currentGoals.waterCupMl}ml)",
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() })
         )

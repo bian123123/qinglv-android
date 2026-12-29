@@ -133,7 +133,9 @@ fun TodayScreen(
     onDeleteMeal: (MealEntry) -> Unit,
     listState: LazyListState = rememberLazyListState()
 ) {
-    val timeline = remember(uiState.dayWeights, uiState.dayWorkouts, uiState.dayMeals) { uiState.timeline() }
+    val timeline = remember(
+        uiState.dayWeights, uiState.dayWorkouts, uiState.dayMeals, uiState.goals.timelineLatestFirst
+    ) { uiState.timeline(uiState.goals.timelineLatestFirst) }
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
@@ -145,26 +147,37 @@ fun TodayScreen(
             TodayCalendarSection(
                 weekDates = uiState.weekDates,
                 selectedDate = uiState.selectedDate,
+                todayDate = uiState.todayLogDate,
                 loggedDates = uiState.loggedDates,
                 canGoNextWeek = uiState.canGoNextWeek,
+                weekStartsOnMonday = uiState.goals.weekStartsOnMonday,
                 onSelectDate = onSelectDate,
                 onPreviousWeek = onPreviousWeek,
                 onNextWeek = onNextWeek
             )
         }
-        item {
-            Spacer(Modifier.height(14.dp))
-            HeroHealthCard(uiState, onOpenGoals, onOpenTrends)
+        if (uiState.goals.homeShowHero) {
+            item {
+                Spacer(Modifier.height(14.dp))
+                HeroHealthCard(uiState, onOpenGoals, onOpenTrends)
+            }
+        }
+        if (uiState.goals.homeShowQuickRecords) {
+            item {
+                Spacer(Modifier.height(14.dp))
+                QuickRecords(uiState, onAddWeight, onAddMeal, onAddWorkout, onAddWaterCup)
+            }
+        }
+        if (uiState.goals.homeShowDailyStatus) {
+            item {
+                Spacer(Modifier.height(14.dp))
+                DailyStatusCard(status = uiState.dayStatus, onClick = onOpenDailyStatus)
+            }
         }
         item {
-            Spacer(Modifier.height(14.dp))
-            QuickRecords(uiState, onAddWeight, onAddMeal, onAddWorkout, onAddWaterCup)
-        }
-        item {
-            Spacer(Modifier.height(14.dp))
-            DailyStatusCard(status = uiState.dayStatus, onClick = onOpenDailyStatus)
+            Spacer(Modifier.height(if (uiState.goals.homeShowDailyStatus) 12.dp else 14.dp))
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -195,7 +208,7 @@ fun TodayScreen(
         }
         itemsIndexed(timeline, key = { _, entry -> entry.key }) { index, item ->
             TimelineRow(
-                time = item.timeLabel(uiState.selectedDate),
+                time = item.timeLabel(uiState.selectedDate, format24h = uiState.goals.timeFormat24h),
                 first = index == 0, last = index == timeline.lastIndex,
                 modifier = Modifier.animateItem()
             ) {
@@ -346,13 +359,15 @@ private fun TodayHeader(state: HealthUiState, onJumpToToday: () -> Unit, onOpenP
 private fun TodayCalendarSection(
     weekDates: List<LocalDate>,
     selectedDate: LocalDate,
+    todayDate: LocalDate,
     loggedDates: Set<String>,
     canGoNextWeek: Boolean,
+    weekStartsOnMonday: Boolean,
     onSelectDate: (LocalDate) -> Unit,
     onPreviousWeek: () -> Unit,
     onNextWeek: () -> Unit
 ) {
-    val today = LocalDate.now()
+    val today = todayDate
     val currentMonth = YearMonth.from(today)
     var isMonthView by remember { mutableStateOf(false) }
     var displayedMonth by remember { mutableStateOf(YearMonth.from(selectedDate)) }
@@ -508,7 +523,13 @@ private fun TodayCalendarSection(
                                 SoftIconButton(Icons.Rounded.ChevronLeft, "上个月", ::goPrev)
                                 SoftIconButton(Icons.Rounded.ChevronRight, "下个月", ::goNext, enabled = canGoNext)
                             }
-                            MonthCalendarGrid(month, selectedDate, today, loggedDates) {
+                            MonthCalendarGrid(
+                                month = month,
+                                selectedDate = selectedDate,
+                                today = today,
+                                loggedDates = loggedDates,
+                                weekStartsOnMonday = weekStartsOnMonday
+                            ) {
                                 isMonthView = false
                                 onSelectDate(it)
                             }
@@ -526,11 +547,24 @@ internal fun MonthCalendarGrid(
     selectedDate: LocalDate,
     today: LocalDate,
     loggedDates: Set<String>,
+    weekStartsOnMonday: Boolean = true,
     onSelectDate: (LocalDate) -> Unit
 ) {
     val formatter = DateTimeFormatter.ISO_LOCAL_DATE
     val firstDayOfMonth = month.atDay(1)
-    val startOffset = firstDayOfMonth.dayOfWeek.value - 1 // Monday = 0 .. Sunday = 6
+    val weekdays = if (weekStartsOnMonday) {
+        listOf(
+            DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY,
+            DayOfWeek.FRIDAY, DayOfWeek.SATURDAY, DayOfWeek.SUNDAY
+        )
+    } else {
+        listOf(
+            DayOfWeek.SUNDAY, DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY,
+            DayOfWeek.THURSDAY, DayOfWeek.FRIDAY, DayOfWeek.SATURDAY
+        )
+    }
+    val firstWeekday = if (weekStartsOnMonday) DayOfWeek.MONDAY else DayOfWeek.SUNDAY
+    val startOffset = (firstDayOfMonth.dayOfWeek.value - firstWeekday.value + 7) % 7
     val daysInMonth = month.lengthOfMonth()
     val totalCells = ((startOffset + daysInMonth + 6) / 7) * 7
     val gridStart = firstDayOfMonth.minusDays(startOffset.toLong())
@@ -539,9 +573,9 @@ internal fun MonthCalendarGrid(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        // Weekday header (一 .. 日)
+        // Weekday header
         Row(modifier = Modifier.fillMaxWidth()) {
-            DayOfWeek.entries.forEach { dow ->
+            weekdays.forEach { dow ->
                 Box(
                     modifier = Modifier
                         .weight(1f)

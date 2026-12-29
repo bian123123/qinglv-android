@@ -248,6 +248,18 @@ fun AiSettingsScreen(
                             onRemove = { next, wholeService ->
                                 if (wholeService) panels.clear()
                                 save(next, if (wholeService) "已删除服务" else "已删除模型")
+                            },
+                            onAddModels = { added ->
+                                if (added.isNotEmpty()) {
+                                    val existing = provider.models.map { it.modelId }.toSet()
+                                    val fresh = added.filterNot { it.modelId in existing }
+                                    if (fresh.isNotEmpty()) {
+                                        save(
+                                            config.saveProvider(provider.copy(models = provider.models + fresh)),
+                                            "已添加 ${fresh.size} 个模型"
+                                        )
+                                    }
+                                }
                             }
                         )
                     }
@@ -347,7 +359,22 @@ private fun ModelOverview(
                     }
                 }
                 if (testing) CircularProgressIndicator(Modifier.size(24.dp), QingLvColors.LimeAccent, 2.dp)
-                SoftTextAction("编辑服务", onSetup, contentColor = Color.White, containerColor = Color.White.copy(alpha = 0.13f))
+                Box(
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White.copy(alpha = 0.13f))
+                        .bounceClickable(pressedScale = 0.96f, onClick = onSetup)
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "编辑服务",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
+                    )
+                }
             }
         } else {
             PrimaryLimeButton(when {

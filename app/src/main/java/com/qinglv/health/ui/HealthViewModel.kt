@@ -18,8 +18,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.time.temporal.TemporalAdjusters
 
 sealed interface DeletedRecord {
     val label: String
@@ -83,8 +86,11 @@ data class HealthUiState(
     // In-app update state
     val updateState: UpdateState = UpdateState.Idle
 ) {
+    val todayLogDate: LocalDate
+        get() = effectiveLogDate(dayStartHour = goals.dayStartHour)
+
     val isTodaySelected: Boolean
-        get() = selectedDate == LocalDate.now()
+        get() = selectedDate == todayLogDate
 
     val canGoNextWeek: Boolean
         get() = weekOffset < 0
@@ -193,18 +199,38 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
     // All screen queries and record writes are serialized; a request never restores a stale date.
     private val dataDispatcher = Dispatchers.IO.limitedParallelism(1)
     private data class Selection(val date: LocalDate, val weekOffset: Int)
-    private val selection = AtomicReference(Selection(LocalDate.now(), 0))
-    private var lastKnownToday = LocalDate.now()
+    private val initialGoals = runCatching { repository.getGoals() }.getOrDefault(UserGoals())
+    private val initialLogDate = effectiveLogDate(dayStartHour = initialGoals.dayStartHour)
+    private val selection = AtomicReference(Selection(initialLogDate, 0))
+    private var lastKnownToday = initialLogDate
 
-    private val _uiState = MutableStateFlow(HealthUiState())
+    private val _uiState = MutableStateFlow(
+        HealthUiState(
+            selectedDate = initialLogDate,
+            dayStatus = DailyStatus(initialLogDate.format(dateFormatter)),
+            goals = initialGoals
+        )
+    )
     val uiState: StateFlow<HealthUiState> = _uiState.asStateFlow()
 
     private var lastDeleted: DeletedRecord? = null
-
+    private val navPrefs = application.getSharedPreferences("qinglv_nav_prefs", android.content.Context.MODE_PRIVATE)
     private val workoutRuntime = WorkoutRuntime.get(application)
 
     init {
-        refresh(_uiState.value.selectedDate, 0)
+        val savedDate = navPrefs.getString("last_selected_date", null)
+        val restoredDate = if (!initialGoals.returnToTodayOnOpen && savedDate != null) {
+            runCatching { LocalDate.parse(savedDate) }.getOrNull()?.takeIf { !it.isAfter(initialLogDate) }
+        } else null
+        val startDate = restoredDate ?: initialLogDate
+        val offset = if (restoredDate != null) {
+            (ChronoUnit.DAYS.between(
+                startOfWeek(initialLogDate, initialGoals.weekStartsOnMonday),
+                startOfWeek(startDate, initialGoals.weekStartsOnMonday)
+            ) / 7L).toInt().coerceAtMost(0)
+        } else 0
+        selection.set(Selection(startDate, offset))
+        refresh(startDate, offset)
         observeWorkoutRuntime()
         reloadWorkoutPlansAndDraft()
         if (workoutRuntime.state.value != null) WorkoutTimerService.ensureStarted(application)
@@ -214,11 +240,18 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun startOfWeek(date: LocalDate, weekStartsOnMonday: Boolean): LocalDate {
+        val firstDay = if (weekStartsOnMonday) DayOfWeek.MONDAY else DayOfWeek.SUNDAY
+        return date.with(TemporalAdjusters.previousOrSame(firstDay))
+    }
+
     fun selectDate(date: LocalDate) {
-        val today = LocalDate.now()
+        val today = _uiState.value.todayLogDate
         val safeDate = if (date.isAfter(today)) today else date
-        val daysBack = java.time.temporal.ChronoUnit.DAYS.between(safeDate, today).coerceAtLeast(0L)
-        val newOffset = -(daysBack / 7L).toInt()
+        val weekStartsMonday = _uiState.value.goals.weekStartsOnMonday
+        val currentStart = startOfWeek(today, weekStartsMonday)
+        val selectedStart = startOfWeek(safeDate, weekStartsMonday)
+        val newOffset = (ChronoUnit.DAYS.between(currentStart, selectedStart) / 7L).toInt().coerceAtMost(0)
         refresh(safeDate, newOffset)
     }
 
@@ -233,21 +266,22 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         val current = selection.get()
         if (current.weekOffset >= 0) return
         val newOffset = (current.weekOffset + 1).coerceAtMost(0)
-        val today = LocalDate.now()
+        val today = _uiState.value.todayLogDate
         val candidate = current.date.plusDays(7)
         val newDate = if (candidate.isAfter(today)) today else candidate
         refresh(newDate, newOffset)
     }
 
     fun jumpToToday() {
-        refresh(LocalDate.now(), 0)
+        refresh(_uiState.value.todayLogDate, 0)
     }
 
     // Also reload after returning from widgets, or crossing midnight while backgrounded.
     fun refreshCurrentData() {
         val current = selection.get()
-        val today = LocalDate.now()
-        val followToday = current.weekOffset == 0 && current.date == lastKnownToday
+        val today = effectiveLogDate(dayStartHour = _uiState.value.goals.dayStartHour)
+        val followToday = _uiState.value.goals.returnToTodayOnOpen &&
+            current.weekOffset == 0 && current.date == lastKnownToday
         lastKnownToday = today
         if (followToday) refresh(today, 0) else refresh(current.date, current.weekOffset)
     }
@@ -262,14 +296,33 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         updateGoals(_uiState.value.goals.copy(themeMode = mode))
     }
 
+    fun updateWaterCupMl(cupMl: Int) {
+        val safe = if (cupMl in WATER_CUP_OPTIONS) cupMl else 250
+        updateGoals(_uiState.value.goals.copy(waterCupMl = safe))
+    }
+
+    fun updateWeekStartsMonday(weekStartsOnMonday: Boolean) {
+        updateGoals(_uiState.value.goals.copy(weekStartsOnMonday = weekStartsOnMonday))
+    }
+
+    fun updateDefaultHomeTab(tab: HomeTabPreference) {
+        updateGoals(_uiState.value.goals.copy(defaultHomeTab = tab))
+    }
+
+    fun updateDefaultMealMode(mode: MealDefaultMode) {
+        updateGoals(_uiState.value.goals.copy(defaultMealMode = mode))
+    }
+
     fun completeOnboarding(goals: UserGoals, initialWeightKg: Float?) {
-        val todayStr = LocalDate.now().format(dateFormatter)
+        val today = effectiveLogDate(dayStartHour = goals.dayStartHour)
+        val todayStr = today.format(dateFormatter)
         viewModelScope.launch(dataDispatcher) {
             repository.saveGoals(goals.copy(onboardingDone = true))
             if (initialWeightKg != null && initialWeightKg in 20f..300f) {
                 repository.addWeight(todayStr, initialWeightKg, "初始体重记录")
             }
-            refreshSync(LocalDate.now(), 0)
+            selection.set(Selection(today, 0))
+            refreshSync(today, 0)
         }
     }
 
@@ -888,8 +941,9 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch(dataDispatcher) {
             val ok = repository.importBackupJson(jsonString)
             if (ok) {
-                selection.set(Selection(LocalDate.now(), 0))
-                refreshSync(LocalDate.now(), 0)
+                val today = effectiveLogDate(dayStartHour = repository.getGoals().dayStartHour)
+                selection.set(Selection(today, 0))
+                refreshSync(today, 0)
                 reloadWorkoutPlans()
             }
             withContext(Dispatchers.Main) {
@@ -979,6 +1033,7 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun refresh(date: LocalDate, weekOffset: Int) {
         selection.set(Selection(date, weekOffset))
+        navPrefs.edit().putString("last_selected_date", date.toString()).apply()
         viewModelScope.launch(dataDispatcher) {
             refreshSync(date, weekOffset)
         }
@@ -988,10 +1043,13 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
     private fun refreshSync(date: LocalDate, weekOffset: Int) {
         val target = selection.get()
         val dateStr = target.date.format(dateFormatter)
-        val anchorEnd = LocalDate.now().plusDays(target.weekOffset.toLong() * 7L)
-        val weekDates = (6L downTo 0L).map { anchorEnd.minusDays(it) }
+        val goals = repository.getGoals()
+        val today = effectiveLogDate(dayStartHour = goals.dayStartHour)
+        val weekStart = startOfWeek(today, goals.weekStartsOnMonday)
+            .plusDays(target.weekOffset.toLong() * 7L)
+        val weekDates = (0L..6L).map { weekStart.plusDays(it) }
         val loggedDates = repository.getLoggedDates()
-        val streak = calculateStreak(loggedDates)
+        val streak = calculateStreak(loggedDates, today)
         val reminders = repository.getReminders()
         val dayWeights = repository.getWeightsByDate(dateStr)
         val dayWorkouts = repository.getWorkoutsByDate(dateStr)
@@ -1004,9 +1062,12 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         val mealRecordDates = repository.getMealRecordDates()
         val recentMeals = repository.getRecentMeals(8)
         val favoriteFoods = repository.getFavoriteFoods()
-        val weeklySummaries = repository.getWeeklySummaries(LocalDate.now())
-        val goals = repository.getGoals()
+        val weeklySummaries = repository.getWeeklySummaries(today)
         workoutRuntime.hapticsEnabled = goals.hapticsEnabled
+        workoutRuntime.soundEnabled = goals.guidedSoundEnabled
+        workoutRuntime.guidedValidMs = goals.guidedValidSeconds * 1000L
+        workoutRuntime.autoSaveGuided = goals.autoSaveGuided
+        workoutRuntime.dayStartHour = goals.dayStartHour
 
         _uiState.update { live ->
             if (selection.get() != target) live else live.copy(
@@ -1021,9 +1082,8 @@ class HealthViewModel(application: Application) : AndroidViewModel(application) 
         runCatching { QingLvWidgetProvider.refreshAll(getApplication()) }
     }
 
-    private fun calculateStreak(loggedDates: Set<String>): Int {
+    private fun calculateStreak(loggedDates: Set<String>, today: LocalDate): Int {
         if (loggedDates.isEmpty()) return 0
-        val today = LocalDate.now()
         var cursor = if (loggedDates.contains(today.format(dateFormatter))) {
             today
         } else if (loggedDates.contains(today.minusDays(1).format(dateFormatter))) {

@@ -38,6 +38,7 @@ import com.qinglv.health.ui.components.AnimatedCounterText
 import com.qinglv.health.ui.components.AnimatedNumberText
 import com.qinglv.health.ui.components.CleanCard
 import com.qinglv.health.ui.components.SoftIconButton
+import com.qinglv.health.ui.components.SoftProgressBar
 import com.qinglv.health.ui.theme.QingLvColors
 import kotlin.math.roundToInt
 
@@ -69,6 +70,11 @@ internal val HealthUiState.netCalorieProgress: Float
 @Composable
 internal fun DietSummary(state: HealthUiState) {
     val macros = remember(state.dayMeals) { state.dayMeals.nutrition() }
+    val preset = state.goals.macroPreset
+    val targetCalories = state.goals.dailyCalorieTarget.coerceAtLeast(1)
+    val proteinTarget = (targetCalories * preset.proteinRatio / 4f).roundToInt().coerceAtLeast(1)
+    val carbsTarget = (targetCalories * preset.carbsRatio / 4f).roundToInt().coerceAtLeast(1)
+    val fatTarget = (targetCalories * preset.fatRatio / 9f).roundToInt().coerceAtLeast(1)
     val exceeded = state.calorieExceeded > 0
     val accent by animateColorAsState(
         targetValue = if (exceeded) Color(0xFFFFB98A) else QingLvColors.LimeAccent,
@@ -98,14 +104,16 @@ internal fun DietSummary(state: HealthUiState) {
             }
             HorizontalDivider(Modifier.padding(vertical = 14.dp), color = Color.White.copy(alpha = 0.14f))
             if (stackMacros) {
-                Macro("蛋白质", macros.protein.takeIf { macros.reported > 0 }, Color(0xFF85DEFF), inline = true)
-                Macro("碳水", macros.carbs.takeIf { macros.reported > 0 }, Color(0xFFFFC88A), inline = true)
-                Macro("脂肪", macros.fat.takeIf { macros.reported > 0 }, Color(0xFFC4AEFF), inline = true)
+                Macro("蛋白质", macros.protein.takeIf { macros.reported > 0 }, proteinTarget, Color(0xFF85DEFF), inline = true)
+                Spacer(Modifier.height(8.dp))
+                Macro("碳水", macros.carbs.takeIf { macros.reported > 0 }, carbsTarget, Color(0xFFFFC88A), inline = true)
+                Spacer(Modifier.height(8.dp))
+                Macro("脂肪", macros.fat.takeIf { macros.reported > 0 }, fatTarget, Color(0xFFC4AEFF), inline = true)
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-                    Macro("蛋白质", macros.protein.takeIf { macros.reported > 0 }, Color(0xFF85DEFF))
-                    Macro("碳水", macros.carbs.takeIf { macros.reported > 0 }, Color(0xFFFFC88A))
-                    Macro("脂肪", macros.fat.takeIf { macros.reported > 0 }, Color(0xFFC4AEFF))
+                    Macro("蛋白质", macros.protein.takeIf { macros.reported > 0 }, proteinTarget, Color(0xFF85DEFF))
+                    Macro("碳水", macros.carbs.takeIf { macros.reported > 0 }, carbsTarget, Color(0xFFFFC88A))
+                    Macro("脂肪", macros.fat.takeIf { macros.reported > 0 }, fatTarget, Color(0xFFC4AEFF))
                 }
             }
             if (macros.reported < macros.count) {
@@ -187,53 +195,75 @@ private fun EnergyRow(label: String, value: Int, highlight: Boolean = false) {
 }
 
 @Composable
-private fun Macro(label: String, value: Int?, color: Color, inline: Boolean = false) {
+private fun Macro(label: String, value: Int?, target: Int, color: Color, inline: Boolean = false) {
+    val over = value != null && target > 0 && value > target
+    val valueColor = if (over) Color(0xFFFFB98A) else Color.White
+    val progress = if (value == null || target <= 0) 0f else (value.toFloat() / target).coerceIn(0f, 1f)
     val name: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(7.dp).background(color, CircleShape))
+            Box(Modifier.size(7.dp).background(if (over) Color(0xFFFFB98A) else color, CircleShape))
             Spacer(Modifier.width(5.dp))
             Text(label, fontSize = 12.sp, lineHeight = 18.sp, color = QingLvColors.HeroSubtext)
         }
     }
     val number: @Composable () -> Unit = {
         if (value == null) {
-            Text("—", fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text("— / ${target}g", fontSize = 13.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = QingLvColors.HeroSubtext)
         } else {
             Row(verticalAlignment = Alignment.Bottom) {
                 AnimatedNumberText(
                     value = value.toFloat(),
                     fontSize = 17.sp,
                     lineHeight = 24.sp,
-                    color = Color.White,
+                    color = valueColor,
                     fontWeight = FontWeight.SemiBold,
                     format = { it.roundToInt().toString() }
                 )
                 Spacer(Modifier.width(3.dp))
                 Text(
-                    "g",
-                    fontSize = 11.sp,
+                    "g / ${target}g",
+                    fontSize = 10.sp,
                     lineHeight = 20.sp,
                     fontWeight = FontWeight.Medium,
-                    color = Color.White.copy(alpha = 0.72f)
+                    color = QingLvColors.HeroSubtext
                 )
             }
         }
     }
     if (inline) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            name()
-            number()
+        Column(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                name()
+                number()
+            }
+            Spacer(Modifier.height(4.dp))
+            SoftProgressBar(
+                progress = progress,
+                height = 4.dp,
+                color = if (over) Color(0xFFFFB98A) else color,
+                trackColor = Color.White.copy(alpha = 0.14f)
+            )
         }
     } else {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             name()
+            Spacer(Modifier.height(2.dp))
             number()
+            Spacer(Modifier.height(5.dp))
+            Box(Modifier.width(72.dp)) {
+                SoftProgressBar(
+                    progress = progress,
+                    height = 4.dp,
+                    color = if (over) Color(0xFFFFB98A) else color,
+                    trackColor = Color.White.copy(alpha = 0.14f)
+                )
+            }
         }
     }
 }
 
 @Composable
-internal fun WaterTracker(cups: Int, target: Int, onAdjust: (Int) -> Unit) {
+internal fun WaterTracker(cups: Int, target: Int, cupSizeMl: Int = 250, onAdjust: (Int) -> Unit) {
     val goal = target.coerceAtLeast(1)
     val progress = (cups.toFloat() / goal).coerceIn(0f, 1f)
     val fill by animateFloatAsState(progress, tween(420), label = "waterCups")
@@ -269,7 +299,7 @@ internal fun WaterTracker(cups: Int, target: Int, onAdjust: (Int) -> Unit) {
                 }
                 val detail = if (cups >= goal) "已达标" else "还差 ${goal - cups} 杯"
                 AnimatedCounterText(
-                    text = "${cups * 250} ml · $detail",
+                    text = "${cups * cupSizeMl} ml · $detail",
                     fontSize = 12.sp,
                     color = QingLvColors.InkSecondary,
                     fontWeight = FontWeight.Normal
@@ -278,7 +308,7 @@ internal fun WaterTracker(cups: Int, target: Int, onAdjust: (Int) -> Unit) {
             Spacer(Modifier.width(8.dp))
             SoftIconButton(Icons.Rounded.Remove, "减少一杯饮水", { onAdjust(-1) },
                 enabled = cups > 0, containerColor = QingLvColors.InputSurface)
-            SoftIconButton(Icons.Rounded.Add, "喝水加一杯，250 毫升", { onAdjust(1) },
+            SoftIconButton(Icons.Rounded.Add, "喝水加一杯，${cupSizeMl} 毫升", { onAdjust(1) },
                 enabled = cups < 30, tint = QingLvColors.OnVioletPrimary, containerColor = QingLvColors.VioletPrimary)
         }
     }

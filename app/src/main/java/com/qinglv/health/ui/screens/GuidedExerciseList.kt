@@ -582,13 +582,15 @@ internal fun CustomGuidedExerciseSheet(
     editing: GuidedExercise?,
     onDismiss: () -> Unit,
     onSave: (title: String, posture: String, category: WorkoutCategory, workSeconds: Int, restSeconds: Int) -> Unit,
-    onDelete: (() -> Unit)? = null
+    onDelete: (() -> Unit)? = null,
+    defaultWorkSeconds: Int = 40,
+    defaultRestSeconds: Int = 15
 ) {
     var title by remember(editing?.id) { mutableStateOf(editing?.title.orEmpty()) }
     var posture by remember(editing?.id) { mutableStateOf(editing?.posture.orEmpty()) }
     var category by remember(editing?.id) { mutableStateOf(editing?.category ?: WorkoutCategory.STRENGTH) }
-    var workSeconds by remember(editing?.id) { mutableIntStateOf(editing?.workSeconds ?: 40) }
-    var restSeconds by remember(editing?.id) { mutableIntStateOf(editing?.restSeconds ?: 15) }
+    var workSeconds by remember(editing?.id) { mutableIntStateOf(editing?.workSeconds ?: defaultWorkSeconds) }
+    var restSeconds by remember(editing?.id) { mutableIntStateOf(editing?.restSeconds ?: defaultRestSeconds) }
 
     QingLvBottomSheet(
         onDismissRequest = onDismiss,

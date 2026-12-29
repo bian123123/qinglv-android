@@ -328,6 +328,8 @@ fun WorkoutScreen(
     if (showCreateCustomGuided) {
         CustomGuidedExerciseSheet(
             editing = null,
+            defaultWorkSeconds = uiState.goals.defaultGuidedWorkSeconds,
+            defaultRestSeconds = uiState.goals.defaultGuidedRestSeconds,
             onDismiss = { showCreateCustomGuided = false },
             onSave = { title, posture, category, work, rest ->
                 val ok = onAddCustomGuidedExercise(title, posture, category, work, rest)

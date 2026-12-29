@@ -97,6 +97,11 @@ data class AiWorkoutPlanSuggestion(
     val items: List<AiGuidedExerciseItem>
 )
 
+data class AiRemoteModel(
+    val id: String,
+    val ownedBy: String = ""
+)
+
 sealed interface AiQuickLogTask {
     val id: String
     val date: java.time.LocalDate
@@ -163,6 +168,141 @@ JSON 字段如下：
         if (cleaned.isEmpty()) return DeepSeekSettings.API_ENDPOINT
         if (cleaned.endsWith("/chat/completions", ignoreCase = true)) return cleaned
         return "$cleaned/chat/completions"
+    }
+
+    internal fun resolveModelsEndpoint(baseUrl: String): String {
+        val cleaned = baseUrl.trim().trimEnd('/')
+        if (cleaned.isEmpty()) return "https://api.deepseek.com/models"
+        val root = when {
+            cleaned.endsWith("/chat/completions", ignoreCase = true) ->
+                cleaned.dropLast("/chat/completions".length)
+            cleaned.endsWith("/models", ignoreCase = true) ->
+                cleaned.dropLast("/models".length)
+            else -> cleaned
+        }.trimEnd('/')
+        return "$root/models"
+    }
+
+    private fun modelListCandidates(baseUrl: String): List<String> {
+        val primary = resolveModelsEndpoint(baseUrl)
+        val root = primary.removeSuffix("/models")
+        val path = runCatching { URL(root).path.orEmpty().trimEnd('/') }.getOrDefault("")
+        return buildList {
+            add(primary)
+            if (!path.contains("/v1", ignoreCase = true)) {
+                val fallback = "$root/v1/models"
+                if (fallback != primary) add(fallback)
+            }
+        }
+    }
+
+    private fun getJson(
+        endpoint: String,
+        apiKey: String,
+        readTimeoutMs: Int = 25_000
+    ): String {
+        val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = readTimeoutMs
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Authorization", "Bearer $apiKey")
+        }
+        return try {
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.use { s ->
+                BufferedReader(InputStreamReader(s, Charsets.UTF_8)).readText()
+            }.orEmpty()
+            if (code !in 200..299) throw HttpException(code, text)
+            text
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    internal fun parseModelsResponse(raw: String): List<AiRemoteModel> {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val array = if (trimmed.startsWith("[")) {
+            JSONArray(trimmed)
+        } else {
+            val obj = JSONObject(trimmed)
+            obj.optJSONArray("data") ?: obj.optJSONArray("models")
+                ?: throw org.json.JSONException("模型列表缺少 data 字段")
+        }
+        val seen = HashSet<String>()
+        return buildList {
+            for (i in 0 until array.length()) {
+                val item = array.opt(i) ?: continue
+                val id: String
+                val ownedBy: String
+                if (item is String) {
+                    id = item.trim()
+                    ownedBy = ""
+                } else {
+                    val obj = item as? JSONObject ?: continue
+                    id = obj.optString("id", "").ifBlank { obj.optString("name", "") }
+                        .removePrefix("models/").trim()
+                    ownedBy = obj.optString("owned_by", "").ifBlank { obj.optString("ownedBy", "") }.trim()
+                }
+                if (id.isNotBlank() && seen.add(id)) {
+                    add(AiRemoteModel(id = id, ownedBy = ownedBy))
+                }
+            }
+        }
+    }
+
+    suspend fun fetchModels(
+        baseUrl: String,
+        apiKey: String,
+        providerName: String = "AI 服务"
+    ): Result<List<AiRemoteModel>> = withContext(Dispatchers.IO) {
+        val key = apiKey.trim()
+        if (key.isEmpty()) {
+            return@withContext Result.failure(IllegalStateException("请先填写 API Key"))
+        }
+        val result = runCatching {
+            var lastError: Throwable? = null
+            var raw: String? = null
+            for (endpoint in modelListCandidates(baseUrl)) {
+                try {
+                    raw = getJson(endpoint, key)
+                    break
+                } catch (e: HttpException) {
+                    lastError = e
+                    if (e.statusCode == 404 || e.statusCode == 405) continue
+                    throw e
+                }
+            }
+            val body = raw ?: throw (lastError ?: IllegalStateException("无法获取模型列表"))
+            val models = parseModelsResponse(body)
+            if (models.isEmpty()) throw IllegalStateException("服务商返回了空的模型列表")
+            models
+        }
+        result.fold(
+            onSuccess = { Result.success(it) },
+            onFailure = { Result.failure(IllegalStateException(friendlyModelListError(it, providerName), it)) }
+        )
+    }
+
+    private fun friendlyModelListError(throwable: Throwable, providerName: String): String {
+        return when (throwable) {
+            is HttpException -> when (throwable.statusCode) {
+                400 -> "请求参数有误 (HTTP 400)"
+                401 -> "API Key 无效或没有读取模型列表的权限，请检查 $providerName 设置"
+                403 -> "服务商拒绝访问模型列表 (HTTP 403)，可能暂不支持自动获取"
+                404, 405 -> "该服务商可能不支持自动获取模型列表，请手动添加模型 ID"
+                429 -> "请求过于频繁，请稍后再试"
+                in 500..599 -> "$providerName 暂时繁忙 (${throwable.statusCode})，请稍后重试"
+                else -> "获取模型列表失败 (HTTP ${throwable.statusCode})"
+            }
+            is SocketTimeoutException -> "获取模型列表超时，请检查网络后重试"
+            is UnknownHostException -> "无法连接 $providerName，请检查网络或接口地址"
+            is org.json.JSONException -> "模型列表返回格式异常，请手动添加模型 ID"
+            is IllegalStateException -> throwable.message ?: "获取模型列表失败"
+            else -> throwable.message?.takeIf { it.isNotBlank() } ?: "获取模型列表失败"
+        }
     }
 
     suspend fun estimateMeal(
@@ -546,7 +686,7 @@ JSON 字段如下：
     {
       "type": "WATER",
       "dateOffset": 0,
-      "cups": 整数杯数(1杯约250ml, 1~15)
+      "cups": 整数杯数(按用户杯容量换算, 1~15)
     }
   ]
 }
@@ -562,7 +702,8 @@ JSON 字段如下：
         defaultDate: java.time.LocalDate,
         defaultMealType: MealType,
         userWeightKg: Float? = null,
-        imagesBase64Jpeg: List<String> = emptyList()
+        imagesBase64Jpeg: List<String> = emptyList(),
+        waterCupMl: Int = 250
     ): Result<AiQuickLogResult> = withContext(Dispatchers.IO) {
         val key = target.apiKey.trim()
         val text = input.trim()
@@ -586,6 +727,7 @@ JSON 字段如下：
         val userPrompt = buildString {
             appendLine("当前默认日期：$defaultDate")
             appendLine("当前默认餐次：${defaultMealType.name}（${defaultMealType.label}）")
+            appendLine("用户饮水杯容量：每杯 ${if (waterCupMl in WATER_CUP_OPTIONS) waterCupMl else 250} ml")
             if (userWeightKg != null && userWeightKg in 20f..300f) {
                 appendLine("用户当前体重：${"%.1f".format(userWeightKg)} kg")
             }

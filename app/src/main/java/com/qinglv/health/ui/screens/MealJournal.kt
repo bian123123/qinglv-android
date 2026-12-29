@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qinglv.health.data.MealEntry
 import com.qinglv.health.data.MealType
+import androidx.compose.foundation.layout.height
 import com.qinglv.health.ui.components.AnimatedCounterText
 import com.qinglv.health.ui.components.AnimatedNumberText
 import com.qinglv.health.ui.components.CleanCard
@@ -76,12 +77,65 @@ private fun mealStyle(type: MealType) = when (type) {
     MealType.SNACK -> MealStyle(Icons.Rounded.Cookie, QingLvColors.SkySoft, QingLvColors.SkyInk)
 }
 
+private fun recommendedMealShare(type: MealType): Int = when (type) {
+    MealType.BREAKFAST -> 25
+    MealType.LUNCH -> 35
+    MealType.DINNER -> 30
+    MealType.SNACK -> 10
+}
+
+@Composable
+private fun MealDistributionBar(
+    groups: Map<MealType, List<MealEntry>>
+) {
+    val shares = MealType.entries.map { type ->
+        type to groups[type].orEmpty().sumOf { it.calories }
+    }
+    val total = shares.sumOf { it.second }
+    if (total <= 0) return
+    Column(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(QingLvColors.InputSurface),
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            shares.forEach { (type, calories) ->
+                if (calories > 0) {
+                    Box(
+                        modifier = Modifier
+                            .weight(calories.toFloat())
+                            .height(8.dp)
+                            .background(mealStyle(type).tint)
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(5.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            shares.forEach { (type, calories) ->
+                if (calories > 0) {
+                    Text(
+                        text = "${type.label} ${(100f * calories / total).roundToInt()}%",
+                        fontSize = 10.sp,
+                        color = QingLvColors.InkMuted,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun MealJournal(
     meals: List<MealEntry>,
     totalCalories: Int,
     canSave: Boolean,
+    currentMeal: MealType? = null,
     onAdd: (MealType) -> Unit,
     onEdit: (MealEntry) -> Unit,
     onDelete: (MealEntry) -> Unit,
@@ -97,17 +151,24 @@ internal fun MealJournal(
             fontWeight = FontWeight.Normal
         )
     }
+    MealDistributionBar(groups)
     CleanCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 23.dp) {
         Column(Modifier.padding(horizontal = 13.dp, vertical = 3.dp)) {
             MealType.entries.forEachIndexed { index, type ->
                 val foods = groups[type].orEmpty()
                 val subtotal = foods.sumOf { it.calories }
-                var expanded by rememberSaveable(foods.isEmpty()) { mutableStateOf(false) }
+                val isCurrentMeal = currentMeal == type
+                var expanded by rememberSaveable(foods.isEmpty(), isCurrentMeal) {
+                    mutableStateOf(isCurrentMeal && foods.isNotEmpty())
+                }
                 var reveal by remember { mutableStateOf(false) }
                 if (index > 0) HorizontalDivider(color = QingLvColors.DividerLight)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     MealHeader(
-                        type, foods, subtotal, expanded, Modifier.weight(1f),
+                        type, foods, subtotal, expanded,
+                        recommendedPercent = recommendedMealShare(type),
+                        isCurrentMeal = isCurrentMeal,
+                        modifier = Modifier.weight(1f),
                         onClick = {
                             if (foods.isEmpty()) onAdd(type) else {
                                 expanded = !expanded
@@ -183,11 +244,13 @@ internal fun MealJournal(
 @Composable
 private fun MealHeader(
     type: MealType, foods: List<MealEntry>, subtotal: Int, expanded: Boolean,
+    recommendedPercent: Int, isCurrentMeal: Boolean,
     modifier: Modifier, onClick: () -> Unit
 ) {
     val style = mealStyle(type)
     val preview = when {
-        foods.isEmpty() -> "还没记录"
+        foods.isEmpty() && isCurrentMeal -> "当前餐次 · 点击记录"
+        foods.isEmpty() -> "点击记录${type.label}"
         expanded -> "${foods.size} 项食物"
         else -> foods.take(3).joinToString("、") { it.name } + if (foods.size > 3) " 等" else ""
     }
@@ -203,8 +266,23 @@ private fun MealHeader(
         }
         Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(type.label, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = QingLvColors.InkPrimary)
+                if (isCurrentMeal) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(QingLvColors.VioletSoft)
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                    ) {
+                        Text("当前", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = QingLvColors.VioletPrimary)
+                    }
+                }
+                Text(
+                    text = "建议 $recommendedPercent%",
+                    fontSize = 10.sp,
+                    color = QingLvColors.InkMuted
+                )
                 if (foods.isNotEmpty()) {
                     val arrowRotation by animateFloatAsState(
                         targetValue = if (expanded) 180f else 0f,

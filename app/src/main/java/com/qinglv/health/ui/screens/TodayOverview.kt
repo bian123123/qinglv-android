@@ -37,19 +37,30 @@ internal sealed class TimelineEntry(val key: String, val createdAt: Long) {
     class Meal(val value: MealEntry) : TimelineEntry("meal-${value.id}", value.createdAt)
 }
 
-internal fun HealthUiState.timeline(): List<TimelineEntry> = buildList<TimelineEntry> {
-    dayWeights.mapTo(this) { TimelineEntry.Weight(it) }
-    dayWorkouts.mapTo(this) { TimelineEntry.Workout(it) }
-    dayMeals.mapTo(this) { TimelineEntry.Meal(it) }
-}.sortedByDescending { it.createdAt }
+internal fun HealthUiState.timeline(latestFirst: Boolean = true): List<TimelineEntry> {
+    val entries = buildList<TimelineEntry> {
+        dayWeights.mapTo(this) { TimelineEntry.Weight(it) }
+        dayWorkouts.mapTo(this) { TimelineEntry.Workout(it) }
+        dayMeals.mapTo(this) { TimelineEntry.Meal(it) }
+    }
+    return if (latestFirst) entries.sortedByDescending { it.createdAt }
+    else entries.sortedBy { it.createdAt }
+}
 
-private val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
+private val timeFormat24 = DateTimeFormatter.ofPattern("HH:mm")
+private val timeFormat12 = DateTimeFormatter.ofPattern("h:mm a")
 
 // A backfilled entry's creation time isn't the time the activity took place.
-internal fun TimelineEntry.timeLabel(date: LocalDate, zone: ZoneId = ZoneId.systemDefault()): String {
+internal fun TimelineEntry.timeLabel(
+    date: LocalDate,
+    zone: ZoneId = ZoneId.systemDefault(),
+    format24h: Boolean = true
+): String {
     if (createdAt <= 0) return "未标时"
     val time = Instant.ofEpochMilli(createdAt).atZone(zone)
-    return if (time.toLocalDate() == date) time.format(timeFormat) else "补记"
+    return if (time.toLocalDate() == date) {
+        time.format(if (format24h) timeFormat24 else timeFormat12)
+    } else "补记"
 }
 
 internal fun greeting(hour: Int): String = when (hour) {

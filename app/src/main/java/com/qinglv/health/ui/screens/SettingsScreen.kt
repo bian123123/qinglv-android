@@ -21,17 +21,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MonitorWeight
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -48,6 +52,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qinglv.health.BuildConfig
+import com.qinglv.health.data.HomeTabPreference
+import com.qinglv.health.data.MealDefaultMode
 import com.qinglv.health.data.ThemeMode
 import com.qinglv.health.data.UpdateState
 import com.qinglv.health.data.WebDavStore
@@ -68,6 +74,7 @@ fun SettingsScreen(
     onToggleHaptics: (Boolean) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
     onSelectWeightUnit: (WeightUnit) -> Unit,
+    onOpenRecordHabits: () -> Unit,
     onOpenDeepSeek: () -> Unit,
     onOpenPrivacy: () -> Unit,
     onOpenReminders: () -> Unit,
@@ -199,6 +206,18 @@ fun SettingsScreen(
                             )
                         }
                     )
+                    HorizontalDivider(
+                        color = QingLvColors.DividerLight,
+                        modifier = Modifier.padding(start = 50.dp)
+                    )
+                    SettingsRow(
+                        icon = Icons.Rounded.WaterDrop,
+                        iconBg = QingLvColors.SkySoft,
+                        iconTint = QingLvColors.SkyInk,
+                        title = "记录习惯",
+                        subtitle = "每杯 ${goals.waterCupMl} ml · 周${if (goals.weekStartsOnMonday) "一" else "日"}开始",
+                        onClick = onOpenRecordHabits
+                    )
                 }
             }
         }
@@ -223,7 +242,7 @@ fun SettingsScreen(
                         subtitle = if (deepSeekKeyVersion >= 0) {
                             com.qinglv.health.data.AiAssistantStore.summarySubtitle(context)
                         } else {
-                            "配置模型供应商、模型参数、调用限制与默认模型"
+                            "配置服务与模型"
                         },
                         onClick = onOpenDeepSeek
                     )
@@ -470,6 +489,70 @@ private fun SettingsControlRow(
         }
         Spacer(modifier = Modifier.width(10.dp))
         trailing()
+    }
+}
+
+@Composable
+internal fun SettingsChoiceRow(
+    icon: ImageVector,
+    iconBg: Color,
+    iconTint: Color,
+    title: String,
+    subtitle: String,
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(iconBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = QingLvColors.InkPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    fontSize = 12.sp,
+                    color = QingLvColors.InkMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(9.dp))
+        SoftSegmentedControl(
+            labels = options,
+            selectedIndex = selectedIndex,
+            onSelect = onSelect,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 50.dp),
+            height = 36.dp,
+            fontSize = if (options.size >= 5) 10.sp else 12.sp
+        )
     }
 }
 

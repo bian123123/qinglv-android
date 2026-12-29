@@ -296,16 +296,13 @@ object AiAssistantStore {
     fun summarySubtitle(context: Context): String {
         val config = load(context)
         val pair = config.findDefaultPair()
-        val usage = getTodayUsageCount(context)
-        val limit = config.limits.dailyRequestLimit
-        val quota = if (limit > 0) " · 今日 $usage/$limit 次" else ""
         return when {
             pair != null && pair.first.hasApiKey ->
-                "默认：${pair.first.name} / ${pair.second.effectiveName}$quota"
+                "默认 ${pair.second.effectiveName}"
             pair != null ->
-                "已选 ${pair.first.name} / ${pair.second.effectiveName}（待填 API Key）"
+                "待填 API Key"
             else ->
-                "配置模型供应商、模型参数、调用限制与默认模型"
+                "配置服务与模型"
         }
     }
 

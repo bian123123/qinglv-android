@@ -75,7 +75,29 @@ class HealthDatabaseHelper(context: Context) :
                 haptics_enabled INTEGER NOT NULL DEFAULT 1,
                 gender TEXT NOT NULL DEFAULT 'UNSPECIFIED',
                 birth_year INTEGER,
-                activity_level TEXT NOT NULL DEFAULT 'LIGHT'
+                activity_level TEXT NOT NULL DEFAULT 'LIGHT',
+                water_cup_ml INTEGER NOT NULL DEFAULT 250,
+                week_starts_on_monday INTEGER NOT NULL DEFAULT 1,
+                default_home_tab TEXT NOT NULL DEFAULT 'TODAY',
+                default_meal_mode TEXT NOT NULL DEFAULT 'AUTO',
+                guided_valid_seconds INTEGER NOT NULL DEFAULT 15,
+                default_guided_work_seconds INTEGER NOT NULL DEFAULT 40,
+                default_guided_rest_seconds INTEGER NOT NULL DEFAULT 15,
+                auto_save_guided INTEGER NOT NULL DEFAULT 1,
+                guided_sound_enabled INTEGER NOT NULL DEFAULT 1,
+                default_workout_category TEXT NOT NULL DEFAULT 'CARDIO',
+                default_workout_minutes INTEGER NOT NULL DEFAULT 30,
+                weight_default_note TEXT NOT NULL DEFAULT '晨起空腹称重',
+                water_celebration_enabled INTEGER NOT NULL DEFAULT 1,
+                water_goal_haptic_enabled INTEGER NOT NULL DEFAULT 1,
+                day_start_hour INTEGER NOT NULL DEFAULT 0,
+                return_to_today_on_open INTEGER NOT NULL DEFAULT 1,
+                timeline_latest_first INTEGER NOT NULL DEFAULT 1,
+                time_format_24h INTEGER NOT NULL DEFAULT 1,
+                home_show_hero INTEGER NOT NULL DEFAULT 1,
+                home_show_quick_records INTEGER NOT NULL DEFAULT 1,
+                home_show_daily_status INTEGER NOT NULL DEFAULT 1,
+                macro_preset TEXT NOT NULL DEFAULT 'BALANCED'
             )
             """.trimIndent()
         )
@@ -113,6 +135,57 @@ class HealthDatabaseHelper(context: Context) :
             addColumnIfMissing(db, "goals", "gender", "TEXT NOT NULL DEFAULT 'UNSPECIFIED'")
             addColumnIfMissing(db, "goals", "birth_year", "INTEGER")
             addColumnIfMissing(db, "goals", "activity_level", "TEXT NOT NULL DEFAULT 'LIGHT'")
+        }
+        if (oldVersion < 8) {
+            addColumnIfMissing(db, "goals", "water_cup_ml", "INTEGER NOT NULL DEFAULT 250")
+            addColumnIfMissing(db, "goals", "week_starts_on_monday", "INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "goals", "default_home_tab", "TEXT NOT NULL DEFAULT 'TODAY'")
+            addColumnIfMissing(db, "goals", "default_meal_mode", "TEXT NOT NULL DEFAULT 'AUTO'")
+        }
+        if (oldVersion < 9) {
+            addColumnIfMissing(db, "goals", "guided_valid_seconds", "INTEGER NOT NULL DEFAULT 15")
+            addColumnIfMissing(db, "goals", "default_guided_work_seconds", "INTEGER NOT NULL DEFAULT 40")
+            addColumnIfMissing(db, "goals", "default_guided_rest_seconds", "INTEGER NOT NULL DEFAULT 15")
+            addColumnIfMissing(db, "goals", "auto_save_guided", "INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "goals", "guided_sound_enabled", "INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "goals", "default_workout_category", "TEXT NOT NULL DEFAULT 'CARDIO'")
+            addColumnIfMissing(db, "goals", "default_workout_minutes", "INTEGER NOT NULL DEFAULT 30")
+            addColumnIfMissing(db, "goals", "weight_default_note", "TEXT NOT NULL DEFAULT '晨起空腹称重'")
+            addColumnIfMissing(db, "goals", "water_celebration_enabled", "INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "goals", "water_goal_haptic_enabled", "INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "goals", "day_start_hour", "INTEGER NOT NULL DEFAULT 0")
+            addColumnIfMissing(db, "goals", "return_to_today_on_open", "INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "goals", "timeline_latest_first", "INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "goals", "time_format_24h", "INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "goals", "home_show_hero", "INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "goals", "home_show_quick_records", "INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "goals", "home_show_daily_status", "INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "goals", "macro_preset", "TEXT NOT NULL DEFAULT 'BALANCED'")
+        }
+        if (oldVersion < 10) {
+            // Repair intermediate v9 installs that may be missing later-added settings columns.
+            addColumnIfMissing(db, "goals", "water_cup_ml", "INTEGER NOT NULL DEFAULT 250")
+            addColumnIfMissing(db, "goals", "week_starts_on_monday", "INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "goals", "default_home_tab", "TEXT NOT NULL DEFAULT 'TODAY'")
+            addColumnIfMissing(db, "goals", "default_meal_mode", "TEXT NOT NULL DEFAULT 'AUTO'")
+            addColumnIfMissing(db, "goals", "guided_valid_seconds", "INTEGER NOT NULL DEFAULT 15")
+            addColumnIfMissing(db, "goals", "default_guided_work_seconds", "INTEGER NOT NULL DEFAULT 40")
+            addColumnIfMissing(db, "goals", "default_guided_rest_seconds", "INTEGER NOT NULL DEFAULT 15")
+            addColumnIfMissing(db, "goals", "auto_save_guided", "INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "goals", "guided_sound_enabled", "INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "goals", "default_workout_category", "TEXT NOT NULL DEFAULT 'CARDIO'")
+            addColumnIfMissing(db, "goals", "default_workout_minutes", "INTEGER NOT NULL DEFAULT 30")
+            addColumnIfMissing(db, "goals", "weight_default_note", "TEXT NOT NULL DEFAULT '晨起空腹称重'")
+            addColumnIfMissing(db, "goals", "water_celebration_enabled", "INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "goals", "water_goal_haptic_enabled", "INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "goals", "day_start_hour", "INTEGER NOT NULL DEFAULT 0")
+            addColumnIfMissing(db, "goals", "return_to_today_on_open", "INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "goals", "timeline_latest_first", "INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "goals", "time_format_24h", "INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "goals", "home_show_hero", "INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "goals", "home_show_quick_records", "INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "goals", "home_show_daily_status", "INTEGER NOT NULL DEFAULT 1")
+            addColumnIfMissing(db, "goals", "macro_preset", "TEXT NOT NULL DEFAULT 'BALANCED'")
         }
     }
 
@@ -196,6 +269,28 @@ class HealthDatabaseHelper(context: Context) :
             put("gender", Gender.UNSPECIFIED.name)
             putNull("birth_year")
             put("activity_level", ActivityLevel.LIGHT.name)
+            put("water_cup_ml", 250)
+            put("week_starts_on_monday", 1)
+            put("default_home_tab", HomeTabPreference.TODAY.name)
+            put("default_meal_mode", MealDefaultMode.AUTO.name)
+            put("guided_valid_seconds", 15)
+            put("default_guided_work_seconds", 40)
+            put("default_guided_rest_seconds", 15)
+            put("auto_save_guided", 1)
+            put("guided_sound_enabled", 1)
+            put("default_workout_category", WorkoutCategory.CARDIO.name)
+            put("default_workout_minutes", 30)
+            put("weight_default_note", "晨起空腹称重")
+            put("water_celebration_enabled", 1)
+            put("water_goal_haptic_enabled", 1)
+            put("day_start_hour", 0)
+            put("return_to_today_on_open", 1)
+            put("timeline_latest_first", 1)
+            put("time_format_24h", 1)
+            put("home_show_hero", 1)
+            put("home_show_quick_records", 1)
+            put("home_show_daily_status", 1)
+            put("macro_preset", MacroRatioPreset.BALANCED.name)
         })
     }
 
@@ -219,6 +314,6 @@ class HealthDatabaseHelper(context: Context) :
 
     companion object {
         private const val DATABASE_NAME = "qinglv_health.db"
-        private const val DATABASE_VERSION = 7
+        private const val DATABASE_VERSION = 10
     }
 }

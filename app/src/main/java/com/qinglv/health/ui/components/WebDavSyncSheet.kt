@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -191,30 +192,25 @@ fun WebDavSyncSheet(
                 placeholder = "例如坚果云登录邮箱",
                 enabled = !busy
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                SoftInputField(
-                    value = password,
-                    onValueChange = { password = it.take(160) },
-                    label = "应用专用密码",
-                    placeholder = "坚果云请在安全选项中生成应用密码",
-                    enabled = !busy,
-                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                    modifier = Modifier.weight(1f)
-                )
-                SoftIconButton(
-                    icon = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                    contentDescription = if (showPassword) "隐藏密码" else "显示密码",
-                    tint = QingLvColors.InkSecondary,
-                    containerColor = QingLvColors.InputSurface,
-                    touchSize = 44.dp,
-                    iconSize = 20.dp,
-                    onClick = { showPassword = !showPassword }
-                )
-            }
+            SoftInputField(
+                value = password,
+                onValueChange = { password = it.take(160) },
+                label = "应用专用密码",
+                placeholder = "坚果云请在安全选项中生成应用密码",
+                enabled = !busy,
+                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    SoftIconButton(
+                        icon = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                        contentDescription = if (showPassword) "隐藏密码" else "显示密码",
+                        tint = QingLvColors.InkSecondary,
+                        containerColor = Color.Transparent,
+                        touchSize = 40.dp,
+                        iconSize = 19.dp,
+                        onClick = { showPassword = !showPassword }
+                    )
+                }
+            )
             SoftInputField(
                 value = remotePath,
                 onValueChange = { remotePath = it.take(160) },
@@ -222,31 +218,26 @@ fun WebDavSyncSheet(
                 placeholder = WebDavConfig.DEFAULT_REMOTE_PATH,
                 enabled = !busy
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                SoftInputField(
-                    value = encryptPassword,
-                    onValueChange = { encryptPassword = it.take(64) },
-                    label = "端到端加密密码（可选，≥8 位）",
-                    placeholder = "留空则明文同步；填写后先 AES-256 加密再上传",
-                    enabled = !busy,
-                    isError = encryptInvalid,
-                    visualTransformation = if (showEncryptPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                    modifier = Modifier.weight(1f)
-                )
-                SoftIconButton(
-                    icon = if (showEncryptPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                    contentDescription = if (showEncryptPassword) "隐藏加密密码" else "显示加密密码",
-                    tint = QingLvColors.InkSecondary,
-                    containerColor = QingLvColors.InputSurface,
-                    touchSize = 44.dp,
-                    iconSize = 20.dp,
-                    onClick = { showEncryptPassword = !showEncryptPassword }
-                )
-            }
+            SoftInputField(
+                value = encryptPassword,
+                onValueChange = { encryptPassword = it.take(64) },
+                label = "端到端加密密码（可选，≥8 位）",
+                placeholder = "留空则明文同步；填写后先 AES-256 加密再上传",
+                enabled = !busy,
+                isError = encryptInvalid,
+                visualTransformation = if (showEncryptPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    SoftIconButton(
+                        icon = if (showEncryptPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                        contentDescription = if (showEncryptPassword) "隐藏加密密码" else "显示加密密码",
+                        tint = QingLvColors.InkSecondary,
+                        containerColor = Color.Transparent,
+                        touchSize = 40.dp,
+                        iconSize = 19.dp,
+                        onClick = { showEncryptPassword = !showEncryptPassword }
+                    )
+                }
+            )
         }
 
         if (encryptInvalid) {

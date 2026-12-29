@@ -66,6 +66,7 @@ import com.qinglv.health.data.AiAssistantStore
 import com.qinglv.health.data.AiQuickLogResult
 import com.qinglv.health.data.AiQuickLogTask
 import com.qinglv.health.data.DeepSeekClient
+import com.qinglv.health.data.MealDefaultMode
 import com.qinglv.health.data.WeightConverter
 import com.qinglv.health.data.WeightUnit
 import com.qinglv.health.ui.theme.QingLvColors
@@ -83,6 +84,8 @@ fun GlobalAiQuickLogSheet(
     defaultDate: LocalDate,
     userWeightKg: Float?,
     weightUnit: WeightUnit,
+    defaultMealMode: MealDefaultMode = MealDefaultMode.AUTO,
+    waterCupMl: Int = 250,
     onCommitTasks: (List<AiQuickLogTask>) -> Unit,
     onOpenSettings: () -> Unit,
     onDismiss: () -> Unit
@@ -168,9 +171,10 @@ fun GlobalAiQuickLogSheet(
                 target = activeTarget,
                 input = text,
                 defaultDate = defaultDate,
-                defaultMealType = defaultMealTypeForNow(),
+                defaultMealType = defaultMealTypeForNow(defaultMealMode),
                 userWeightKg = userWeightKg,
-                imagesBase64Jpeg = images
+                imagesBase64Jpeg = images,
+                waterCupMl = waterCupMl
             )
             loading = false
             res.onSuccess { parsed ->
@@ -530,6 +534,7 @@ fun GlobalAiQuickLogSheet(
                             task = task,
                             checked = checked,
                             weightUnit = weightUnit,
+                            waterCupMl = waterCupMl,
                             onToggle = {
                                 selectedIds = if (checked) selectedIds - task.id else selectedIds + task.id
                             }
@@ -628,6 +633,7 @@ private fun AiQuickLogTaskCard(
     task: AiQuickLogTask,
     checked: Boolean,
     weightUnit: WeightUnit,
+    waterCupMl: Int,
     onToggle: () -> Unit
 ) {
     val checkBg by animateColorAsState(
@@ -678,7 +684,7 @@ private fun AiQuickLogTaskCard(
             tint = QingLvColors.SkyInk,
             bg = QingLvColors.SkySoft,
             title = "饮水 +${task.cups} 杯",
-            subtitle = "$dateLabel · 约 ${task.cups * 250} ml",
+            subtitle = "$dateLabel · 约 ${task.cups * waterCupMl} ml",
             badge = "+${task.cups}杯"
         )
     }

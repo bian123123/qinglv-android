@@ -40,9 +40,14 @@ internal fun QingLvSheetHost(
         is ActiveSheet.QuickHub -> QuickAddHubSheet(
             onDismiss = { onActiveSheetChange(ActiveSheet.None) },
             recordDate = sheet.recordDate,
+            waterCupMl = uiState.goals.waterCupMl,
             onSelectWeight = { onActiveSheetChange(ActiveSheet.WeightEditor(null, sheet.recordDate)) },
             onSelectWorkout = { onActiveSheetChange(ActiveSheet.WorkoutEditor(null, sheet.recordDate)) },
-            onSelectFoodSearch = { onActiveSheetChange(ActiveSheet.FoodSearch(defaultMealTypeForNow(), sheet.recordDate)) },
+            onSelectFoodSearch = {
+                onActiveSheetChange(
+                    ActiveSheet.FoodSearch(defaultMealTypeForNow(uiState.goals.defaultMealMode), sheet.recordDate)
+                )
+            },
             onSelectDailyStatus = { onActiveSheetChange(ActiveSheet.DailyStatusEditor(sheet.recordDate)) },
             onAddWaterCup = { onAdjustWater(sheet.recordDate, 1, false) }
         )
@@ -54,6 +59,7 @@ internal fun QingLvSheetHost(
                 uiState.allWeights.lastOrNull { it.date <= sheet.dateOverride.toString() }?.weightKg
                 else uiState.latestWeightKg,
             weightUnit = uiState.weightUnit,
+            defaultNote = uiState.goals.weightDefaultNote,
             onToggleUnit = viewModel::toggleWeightUnit,
             onDismiss = { onActiveSheetChange(ActiveSheet.None) },
             onSave = { weightKg, note ->
@@ -69,6 +75,8 @@ internal fun QingLvSheetHost(
         is ActiveSheet.WorkoutEditor -> AddWorkoutSheet(
             editing = sheet.editing,
             recordDate = sheet.editing?.let { LocalDate.parse(it.date) } ?: sheet.recordDate,
+            initialCategory = uiState.goals.defaultWorkoutCategory,
+            initialMinutes = uiState.goals.defaultWorkoutMinutes,
             onDismiss = { onActiveSheetChange(ActiveSheet.None) },
             onSave = { title, category, mins, kcal, note ->
                 val editing = sheet.editing
@@ -164,6 +172,8 @@ internal fun QingLvSheetHost(
             defaultDate = sheet.recordDate,
             userWeightKg = uiState.latestWeightKg,
             weightUnit = uiState.weightUnit,
+            defaultMealMode = uiState.goals.defaultMealMode,
+            waterCupMl = uiState.goals.waterCupMl,
             onCommitTasks = { tasks ->
                 tasks.forEach { task ->
                     when (task) {

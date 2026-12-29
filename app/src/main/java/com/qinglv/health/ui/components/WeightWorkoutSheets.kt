@@ -47,7 +47,8 @@ fun AddWeightSheet(
     onToggleUnit: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (Float, String) -> Unit,
-    recordDate: LocalDate? = null
+    recordDate: LocalDate? = null,
+    defaultNote: String = "晨起空腹称重"
 ) {
     val focusManager = LocalFocusManager.current
     val seedKg = editing?.weightKg ?: initialWeightKg ?: 60.0f
@@ -55,8 +56,8 @@ fun AddWeightSheet(
     var weightText by remember(editing, weightUnit) {
         mutableStateOf(WeightConverter.formatValue(seedKg, weightUnit))
     }
-    var noteText by remember(editing) {
-        mutableStateOf(editing?.note ?: "晨起空腹称重")
+    var noteText by remember(editing, defaultNote) {
+        mutableStateOf(editing?.note ?: defaultNote)
     }
 
     fun stepBy(deltaDisplay: Float) {
@@ -152,13 +153,20 @@ fun AddWorkoutSheet(
     editing: WorkoutEntry?,
     onDismiss: () -> Unit,
     onSave: (String, WorkoutCategory, Int, Int, String) -> Unit,
-    recordDate: LocalDate? = null
+    recordDate: LocalDate? = null,
+    initialCategory: WorkoutCategory = WorkoutCategory.CARDIO,
+    initialMinutes: Int = 30
 ) {
     val focusManager = LocalFocusManager.current
     var title by remember(editing) { mutableStateOf(editing?.title ?: "户外轻松慢跑") }
-    var category by remember(editing) { mutableStateOf(editing?.category ?: WorkoutCategory.CARDIO) }
-    var minutesText by remember(editing) { mutableStateOf((editing?.durationMinutes ?: 30).toString()) }
-    var caloriesText by remember(editing) { mutableStateOf((editing?.caloriesBurned ?: 270).toString()) }
+    var category by remember(editing, initialCategory) { mutableStateOf(editing?.category ?: initialCategory) }
+    var minutesText by remember(editing, initialMinutes) {
+        mutableStateOf((editing?.durationMinutes ?: initialMinutes).toString())
+    }
+    var caloriesText by remember(editing, initialMinutes, initialCategory) {
+        val defaultCalories = initialMinutes * initialCategory.kcalPerMin
+        mutableStateOf((editing?.caloriesBurned ?: defaultCalories).toString())
+    }
     var note by remember(editing) { mutableStateOf(editing?.note ?: "") }
 
     QingLvBottomSheet(onDismissRequest = onDismiss) {

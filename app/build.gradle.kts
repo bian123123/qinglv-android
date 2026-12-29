@@ -60,6 +60,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Install debug builds side-by-side with the release app without overwriting it.
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
