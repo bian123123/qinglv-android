@@ -1,10 +1,16 @@
 package com.qinglv.health.ui.components
 
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,19 +18,23 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
+import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.MonitorWeight
 import androidx.compose.material.icons.rounded.Restaurant
@@ -43,7 +53,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -57,8 +69,13 @@ import com.qinglv.health.data.DeepSeekClient
 import com.qinglv.health.data.WeightConverter
 import com.qinglv.health.data.WeightUnit
 import com.qinglv.health.ui.theme.QingLvColors
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
+
+private const val MAX_QUICK_LOG_IMAGES = 4
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -72,14 +89,20 @@ fun GlobalAiQuickLogSheet(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val target = remember { AiAssistantStore.resolveTarget(context) }
-    val isConfigured = target != null && target.apiKey.isNotBlank()
 
     var input by remember { mutableStateOf("") }
+    var attachedImages by remember { mutableStateOf<List<Pair<Bitmap, String>>>(emptyList()) }
+    var encodingImages by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<AiQuickLogResult?>(null) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    val busy = loading || encodingImages
+    val hasImages = attachedImages.isNotEmpty()
+    val target = AiAssistantStore.resolveTarget(context, needsVision = hasImages)
+    val isConfigured = target != null && target.apiKey.isNotBlank()
+    val canParse = !busy && (input.isNotBlank() || hasImages)
 
     val quickExamples = remember {
         listOf(
@@ -89,10 +112,55 @@ fun GlobalAiQuickLogSheet(
         )
     }
 
+    val multiImagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris: List<Uri> ->
+        if (uris.isEmpty() || busy) return@rememberLauncherForActivityResult
+        val remaining = (MAX_QUICK_LOG_IMAGES - attachedImages.size).coerceAtLeast(0)
+        if (remaining == 0) return@rememberLauncherForActivityResult
+        val picked = uris.take(remaining)
+        encodingImages = true
+        errorMsg = null
+        result = null
+        scope.launch {
+            val maxSide = AiAssistantStore.load(context).limits.maxImageSizePx
+            val newlyDecoded = mutableListOf<Pair<Bitmap, String>>()
+            var failedCount = 0
+            try {
+                withContext(Dispatchers.IO) {
+                    for (uri in picked) {
+                        try {
+                            newlyDecoded += encodeImageUriToJpegBase64(context, uri, maxSide = maxSide)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            failedCount++
+                        }
+                    }
+                }
+                if (newlyDecoded.isNotEmpty()) {
+                    attachedImages = (attachedImages + newlyDecoded).take(MAX_QUICK_LOG_IMAGES)
+                }
+                if (failedCount > 0) {
+                    errorMsg = if (newlyDecoded.isEmpty()) {
+                        "图片读取失败，请确认图片已下载或尝试 JPG、PNG、WebP"
+                    } else {
+                        "有 $failedCount 张图片无法读取，已保留其余图片"
+                    }
+                } else if (uris.size > remaining) {
+                    errorMsg = "最多支持同时上传 $MAX_QUICK_LOG_IMAGES 张图片，已自动截取前 $MAX_QUICK_LOG_IMAGES 张"
+                }
+            } finally {
+                encodingImages = false
+            }
+        }
+    }
+
     fun runParse() {
-        val activeTarget = target ?: return
+        val activeTarget = AiAssistantStore.resolveTarget(context, needsVision = attachedImages.isNotEmpty()) ?: return
         val text = input.trim()
-        if (text.isEmpty() || loading) return
+        val images = attachedImages.map { it.second }
+        if ((text.isEmpty() && images.isEmpty()) || busy) return
         loading = true
         errorMsg = null
         scope.launch {
@@ -101,7 +169,8 @@ fun GlobalAiQuickLogSheet(
                 input = text,
                 defaultDate = defaultDate,
                 defaultMealType = defaultMealTypeForNow(),
-                userWeightKg = userWeightKg
+                userWeightKg = userWeightKg,
+                imagesBase64Jpeg = images
             )
             loading = false
             res.onSuccess { parsed ->
@@ -149,7 +218,7 @@ fun GlobalAiQuickLogSheet(
                         color = QingLvColors.InkPrimary
                     )
                     Text(
-                        text = "一句话识别饮食、运动、体重或饮水",
+                        text = "一句话或传图识别饮食、运动、体重或饮水",
                         fontSize = 12.sp,
                         color = QingLvColors.InkMuted
                     )
@@ -181,7 +250,7 @@ fun GlobalAiQuickLogSheet(
                         color = QingLvColors.InkPrimary
                     )
                     Text(
-                        text = "配置 DeepSeek 或任意 OpenAI 兼容模型的 API Key 后，即可用自然语言一句话批量记账。",
+                        text = "配置 DeepSeek 或任意 OpenAI 兼容模型的 API Key 后，即可用自然语言或图片一键批量记账。",
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
                         color = QingLvColors.InkSecondary
@@ -208,7 +277,8 @@ fun GlobalAiQuickLogSheet(
         ) {
             if (input.isEmpty()) {
                 Text(
-                    text = "说说今天吃了什么、运动了多久、称重或喝水…\n例如：今天早上吃了一个面包和一杯牛奶",
+                    text = if (hasImages) "可补充说明（如份量、日期、餐次），也可直接点击识别…"
+                    else "说说今天吃了什么、运动了多久、称重或喝水…\n也可直接上传餐食、体重秤或运动截图",
                     fontSize = 13.5.sp,
                     lineHeight = 20.sp,
                     color = QingLvColors.InkMuted.copy(alpha = 0.72f)
@@ -217,7 +287,7 @@ fun GlobalAiQuickLogSheet(
             BasicTextField(
                 value = input,
                 onValueChange = { input = it.take(300) },
-                enabled = !loading,
+                enabled = !busy,
                 minLines = 2,
                 maxLines = 5,
                 cursorBrush = SolidColor(QingLvColors.VioletPrimary),
@@ -230,7 +300,152 @@ fun GlobalAiQuickLogSheet(
             )
         }
 
-        if (result == null) {
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Multi-photo attachment strip (up to 4 images)
+        if (attachedImages.isEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(QingLvColors.VioletSoft)
+                        .bounceClickable(enabled = !busy, pressedScale = 0.96f) {
+                            multiImagePicker.launch("image/*")
+                        }
+                        .padding(horizontal = 11.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    if (encodingImages) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = QingLvColors.VioletPrimary
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.AddPhotoAlternate,
+                            contentDescription = "上传图片",
+                            tint = QingLvColors.VioletPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Text(
+                        text = if (encodingImages) "处理图片中…" else "上传图片",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = QingLvColors.VioletPrimary
+                    )
+                }
+                Text(
+                    text = "支持多选（最多 $MAX_QUICK_LOG_IMAGES 张）· 餐食 / 体重秤 / 运动截图",
+                    fontSize = 11.sp,
+                    color = QingLvColors.InkMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    attachedImages.forEachIndexed { idx, (bitmap, _) ->
+                        Box(
+                            modifier = Modifier
+                                .size(68.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .border(1.dp, QingLvColors.CardHairline, RoundedCornerShape(14.dp))
+                        ) {
+                            Image(
+                                bitmap = bitmap.asImageBitmap(),
+                                contentDescription = "已选图片 ${idx + 1}",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(4.dp)
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Black.copy(alpha = 0.58f))
+                                    .bounceClickable(enabled = !busy, pressedScale = 0.9f) {
+                                        attachedImages = attachedImages.filterIndexed { i, _ -> i != idx }
+                                        result = null
+                                        errorMsg = null
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "移除图片",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (attachedImages.size < MAX_QUICK_LOG_IMAGES) {
+                        Box(
+                            modifier = Modifier
+                                .size(68.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(QingLvColors.InputSurface)
+                                .border(1.dp, QingLvColors.CardHairline, RoundedCornerShape(14.dp))
+                                .bounceClickable(enabled = !busy, pressedScale = 0.95f) {
+                                    multiImagePicker.launch("image/*")
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (encodingImages) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = QingLvColors.VioletPrimary
+                                )
+                            } else {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AddPhotoAlternate,
+                                        contentDescription = "继续添加图片",
+                                        tint = QingLvColors.VioletPrimary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "${attachedImages.size}/$MAX_QUICK_LOG_IMAGES",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = QingLvColors.InkMuted
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Text(
+                    text = "已选 ${attachedImages.size} / $MAX_QUICK_LOG_IMAGES 张图片 · 识别时将连同文字发送给视觉模型",
+                    fontSize = 11.sp,
+                    color = QingLvColors.InkMuted
+                )
+            }
+        }
+
+        if (result == null && attachedImages.isEmpty()) {
             Spacer(modifier = Modifier.height(10.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -241,7 +456,7 @@ fun GlobalAiQuickLogSheet(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .background(QingLvColors.VioletSoft.copy(alpha = 0.7f))
-                            .bounceClickable(enabled = !loading, pressedScale = 0.96f) {
+                            .bounceClickable(enabled = !busy, pressedScale = 0.96f) {
                                 input = sample
                             }
                             .padding(horizontal = 11.dp, vertical = 6.dp)
@@ -333,10 +548,10 @@ fun GlobalAiQuickLogSheet(
                     .height(50.dp)
                     .clip(RoundedCornerShape(50))
                     .background(
-                        if (input.isNotBlank() && !loading) QingLvColors.LimeAccent
+                        if (canParse) QingLvColors.LimeAccent
                         else QingLvColors.InputSurface
                     )
-                    .bounceClickable(enabled = input.isNotBlank() && !loading, pressedScale = 0.97f) {
+                    .bounceClickable(enabled = canParse, pressedScale = 0.97f) {
                         runParse()
                     },
                 contentAlignment = Alignment.Center
@@ -352,7 +567,7 @@ fun GlobalAiQuickLogSheet(
                             color = QingLvColors.VioletPrimary
                         )
                         Text(
-                            text = "正在智能拆解并估算热量…",
+                            text = if (hasImages) "正在识别图片与健康记录…" else "正在智能拆解并估算热量…",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = QingLvColors.InkSecondary
@@ -366,14 +581,14 @@ fun GlobalAiQuickLogSheet(
                         Icon(
                             imageVector = Icons.Rounded.AutoAwesome,
                             contentDescription = null,
-                            tint = if (input.isNotBlank()) QingLvColors.InkOnLime else QingLvColors.InkMuted,
+                            tint = if (canParse) QingLvColors.InkOnLime else QingLvColors.InkMuted,
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
                             text = "智能识别",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (input.isNotBlank()) QingLvColors.InkOnLime else QingLvColors.InkMuted
+                            color = if (canParse) QingLvColors.InkOnLime else QingLvColors.InkMuted
                         )
                     }
                 }

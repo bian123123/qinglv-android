@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lock
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.qinglv.health.BuildConfig
 import com.qinglv.health.data.ThemeMode
 import com.qinglv.health.data.UpdateState
+import com.qinglv.health.data.WebDavStore
 import com.qinglv.health.data.WeightUnit
 import com.qinglv.health.ui.HealthUiState
 import com.qinglv.health.ui.components.CleanCard
@@ -61,6 +63,7 @@ import com.qinglv.health.ui.theme.QingLvColors
 fun SettingsScreen(
     uiState: HealthUiState,
     deepSeekKeyVersion: Int = 0,
+    webDavVersion: Int = 0,
     onBack: () -> Unit,
     onToggleHaptics: (Boolean) -> Unit,
     onSelectThemeMode: (ThemeMode) -> Unit,
@@ -68,6 +71,7 @@ fun SettingsScreen(
     onOpenDeepSeek: () -> Unit,
     onOpenPrivacy: () -> Unit,
     onOpenReminders: () -> Unit,
+    onOpenWebDav: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onRecoverBackup: () -> Unit,
@@ -265,6 +269,20 @@ fun SettingsScreen(
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
                     SettingsGroupLabel("数据与备份")
+                    SettingsRow(
+                        icon = Icons.Rounded.CloudSync,
+                        iconBg = QingLvColors.VioletSoft,
+                        iconTint = QingLvColors.VioletPrimary,
+                        title = "WebDAV 云同步",
+                        subtitle = if (webDavVersion >= 0) WebDavStore.summarySubtitle(context)
+                        else "坚果云 / NAS 私有云端备份与多机同步",
+                        onClick = onOpenWebDav
+                    )
+                    HorizontalDivider(
+                        color = QingLvColors.DividerLight,
+                        modifier = Modifier.padding(start = 50.dp)
+                    )
+
                     SettingsRow(
                         icon = Icons.Rounded.Upload,
                         iconBg = QingLvColors.SkySoft,

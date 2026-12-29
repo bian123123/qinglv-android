@@ -36,8 +36,8 @@ android {
         applicationId = "com.qinglv.health"
         minSdk = 26
         targetSdk = 35
-        versionCode = 24
-        versionName = "2.3.6"
+        versionCode = 25
+        versionName = "2.3.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

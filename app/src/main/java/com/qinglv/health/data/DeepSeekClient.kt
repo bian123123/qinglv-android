@@ -553,22 +553,32 @@ JSON 字段如下：
 规则：
 1. 若用户提到多种食物（例如“一个面包和一杯牛奶”），拆成多条 MEAL 任务，便于用户单独勾选。
 2. dateOffset：0=默认/今天，-1=昨天，-2=前天，范围 -30 到 0。
-3. 只输出用户实际提到的记录类型，不要凭空编造。"""
+3. 只输出用户实际提到或图片中出现的记录类型，不要凭空编造。
+4. 若附带一张或多张图片（如餐食照片、体重秤数字、跑步机/运动手表截图、营养成分表或饮水照片），请综合识别所有图片及补充文字，拆分为对应任务。"""
 
     suspend fun parseQuickLog(
         target: ResolvedAiTarget,
         input: String,
         defaultDate: java.time.LocalDate,
         defaultMealType: MealType,
-        userWeightKg: Float? = null
+        userWeightKg: Float? = null,
+        imagesBase64Jpeg: List<String> = emptyList()
     ): Result<AiQuickLogResult> = withContext(Dispatchers.IO) {
         val key = target.apiKey.trim()
         val text = input.trim()
+        val validImages = imagesBase64Jpeg.map { it.trim() }.filter { it.isNotEmpty() }.take(4)
+        val hasImages = validImages.isNotEmpty()
         if (key.isEmpty()) return@withContext Result.failure(IllegalStateException("请先在设置 → AI 辅助中配置 API Key"))
-        if (text.isEmpty()) return@withContext Result.failure(IllegalArgumentException("请输入想记录的内容"))
+        if (text.isEmpty() && !hasImages) {
+            return@withContext Result.failure(IllegalArgumentException("请输入想记录的内容或上传图片"))
+        }
 
         val effectiveEndpoint = resolveChatCompletionsEndpoint(target.endpoint)
-        val effectiveModel = target.modelId.ifBlank { DeepSeekSettings.DEFAULT_MODEL }
+        val effectiveModel = if (hasImages && effectiveEndpoint == DeepSeekSettings.API_ENDPOINT && target.modelId == DeepSeekSettings.DEFAULT_MODEL) {
+            DeepSeekSettings.VISION_MODEL
+        } else {
+            target.modelId.ifBlank { DeepSeekSettings.DEFAULT_MODEL }
+        }
         val effectiveMaxTokens = target.maxTokens.coerceIn(512, 16384)
         val effectiveReadTimeoutMs = (target.timeoutSeconds.coerceIn(10, 180)) * 1000
         val shouldDisableThinking = target.disableThinking || effectiveModel.contains("flash", ignoreCase = true)
@@ -579,7 +589,41 @@ JSON 字段如下：
             if (userWeightKg != null && userWeightKg in 20f..300f) {
                 appendLine("用户当前体重：${"%.1f".format(userWeightKg)} kg")
             }
-            append("用户输入：").append(text)
+            if (text.isNotEmpty()) {
+                append("用户输入：").append(text)
+            } else {
+                append("请识别以上 ${validImages.size} 张图片中的饮食、运动、体重或饮水信息，拆分为可勾选的健康记录任务并仅返回 JSON。")
+            }
+        }
+
+        val userMessage = if (hasImages) {
+            JSONObject().apply {
+                put("role", "user")
+                put(
+                    "content",
+                    JSONArray().apply {
+                        validImages.forEach { imgBase64 ->
+                            put(
+                                JSONObject()
+                                    .put("type", "image_url")
+                                    .put(
+                                        "image_url",
+                                        JSONObject()
+                                            .put("url", "data:image/jpeg;base64,$imgBase64")
+                                            .put("detail", "auto")
+                                    )
+                            )
+                        }
+                        put(
+                            JSONObject()
+                                .put("type", "text")
+                                .put("text", userPrompt)
+                        )
+                    }
+                )
+            }
+        } else {
+            JSONObject().put("role", "user").put("content", userPrompt)
         }
 
         fun buildPayload(useJsonMode: Boolean): String = JSONObject().apply {
@@ -597,7 +641,7 @@ JSON 字段如下：
                 "messages",
                 JSONArray().apply {
                     put(JSONObject().put("role", "system").put("content", QUICK_LOG_PROMPT))
-                    put(JSONObject().put("role", "user").put("content", userPrompt))
+                    put(userMessage)
                 }
             )
         }.toString()

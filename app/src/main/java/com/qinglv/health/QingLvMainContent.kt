@@ -90,6 +90,7 @@ import com.qinglv.health.ui.components.LocalPrivacyScreenLocked
 import com.qinglv.health.ui.components.PrivacySettingsDialog
 import com.qinglv.health.ui.components.WaterDrinkCelebrationDialog
 import com.qinglv.health.ui.components.WaterDrinkEvent
+import com.qinglv.health.ui.components.WebDavSyncSheet
 import com.qinglv.health.ui.components.bounceClickable
 import com.qinglv.health.ui.components.defaultMealTypeForNow
 import com.qinglv.health.ui.components.dietRecordDateLabel
@@ -155,6 +156,8 @@ internal fun QingLvMainContent(
     var activeSheet by remember { mutableStateOf<ActiveSheet>(ActiveSheet.None) }
     var showPrivacySettings by remember { mutableStateOf(false) }
     var deepSeekKeyVersion by remember { mutableIntStateOf(0) }
+    var showWebDavSync by remember { mutableStateOf(false) }
+    var webDavVersion by remember { mutableIntStateOf(0) }
     var showBackupChoice by remember { mutableStateOf(false) }
     var showExportPassword by remember { mutableStateOf(false) }
     var pendingEncryptedImport by remember { mutableStateOf<String?>(null) }
@@ -494,9 +497,11 @@ internal fun QingLvMainContent(
                             }
                         },
                         deepSeekKeyVersion = deepSeekKeyVersion,
+                        webDavVersion = webDavVersion,
                         onOpenDeepSeek = { showAiSettingsPage = true },
                         onOpenPrivacy = { showPrivacySettings = true },
                         onOpenReminders = { activeSheet = ActiveSheet.RemindersManager },
+                        onOpenWebDav = { showWebDavSync = true },
                         onExportBackup = { showBackupChoice = true },
                         onImportBackup = {
                             importLauncher.launch(arrayOf("application/json", "*/*"))
@@ -820,6 +825,18 @@ internal fun QingLvMainContent(
 
 
     if (!privacyLocked) {
+        if (showWebDavSync) {
+            WebDavSyncSheet(
+                onExportJson = { viewModel.exportBackupJson() },
+                onDownloadedJson = { json ->
+                    showWebDavSync = false
+                    previewImport(json)
+                },
+                onConfigUpdated = { webDavVersion++ },
+                onInfoMessage = { showInfoSnackbar(it) },
+                onDismiss = { showWebDavSync = false }
+            )
+        }
         QingLvSheetHost(
             uiState = uiState,
             activeSheet = activeSheet,

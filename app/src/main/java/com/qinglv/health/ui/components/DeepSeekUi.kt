@@ -732,6 +732,7 @@ fun AiMealEstimateSheet(
 
         AnimatedContent(
             targetState = estimate,
+            modifier = Modifier.fillMaxWidth(),
             transitionSpec = {
                 (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
                     slideInVertically(tween(290, easing = FastOutSlowInEasing)) { it / 4 })
@@ -743,154 +744,156 @@ fun AiMealEstimateSheet(
             label = "aiEstimateReveal"
         ) { result ->
             if (result != null) {
-            var name by remember(result) { mutableStateOf(result.name) }
-            var portion by remember(result) { mutableStateOf("1") }
-            var calories by remember(result) { mutableStateOf(result.calories.toString()) }
-            var protein by remember(result) { mutableStateOf(result.proteinG.toString()) }
-            var carbs by remember(result) { mutableStateOf(result.carbsG.toString()) }
-            var fat by remember(result) { mutableStateOf(result.fatG.toString()) }
-            val multiplier = portion.toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.01..10.0 }
-            fun scaled(text: String, limit: Int): Int? {
-                val perPortion = text.toIntOrNull()?.takeIf { it in 0..limit } ?: return null
-                val amount = multiplier ?: return null
-                return (perPortion * amount).roundToInt().takeIf { it in 0..limit }
-            }
-            val finalCalories = scaled(calories, 100_000)
-            val finalProtein = scaled(protein, 10_000)
-            val finalCarbs = scaled(carbs, 10_000)
-            val finalFat = scaled(fat, 10_000)
-            val valid = name.isNotBlank() && finalCalories != null && finalProtein != null &&
-                finalCarbs != null && finalFat != null
+                var name by remember(result) { mutableStateOf(result.name) }
+                var portion by remember(result) { mutableStateOf("1") }
+                var calories by remember(result) { mutableStateOf(result.calories.toString()) }
+                var protein by remember(result) { mutableStateOf(result.proteinG.toString()) }
+                var carbs by remember(result) { mutableStateOf(result.carbsG.toString()) }
+                var fat by remember(result) { mutableStateOf(result.fatG.toString()) }
+                val multiplier = portion.toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.01..10.0 }
+                fun scaled(text: String, limit: Int): Int? {
+                    val perPortion = text.toIntOrNull()?.takeIf { it in 0..limit } ?: return null
+                    val amount = multiplier ?: return null
+                    return (perPortion * amount).roundToInt().takeIf { it in 0..limit }
+                }
+                val finalCalories = scaled(calories, 100_000)
+                val finalProtein = scaled(protein, 10_000)
+                val finalCarbs = scaled(carbs, 10_000)
+                val finalFat = scaled(fat, 10_000)
+                val valid = name.isNotBlank() && finalCalories != null && finalProtein != null &&
+                    finalCarbs != null && finalFat != null
 
-            Spacer(modifier = Modifier.height(6.dp))
-            CleanCard(
-                cornerRadius = 20.dp,
-                borderColor = QingLvColors.VioletPrimary.copy(alpha = 0.28f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    CleanCard(
+                        cornerRadius = 20.dp,
+                        borderColor = QingLvColors.VioletPrimary.copy(alpha = 0.28f),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("确认估算结果", fontSize = 16.sp, fontWeight = FontWeight.Bold,
-                                color = QingLvColors.InkPrimary)
-                            Text("保存前可以调整食物与份量", fontSize = 12.sp, color = QingLvColors.InkSecondary)
-                        }
-                        if (finalCalories != null) {
-                            Row(verticalAlignment = Alignment.Bottom) {
-                                AnimatedNumberText(
-                                    value = finalCalories.toFloat(),
-                                    fontSize = 20.sp,
-                                    color = QingLvColors.VioletPrimary,
-                                    format = { it.roundToInt().toString() }
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("确认估算结果", fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                                        color = QingLvColors.InkPrimary)
+                                    Text("保存前可以调整食物与份量", fontSize = 12.sp, color = QingLvColors.InkSecondary)
+                                }
+                                if (finalCalories != null) {
+                                    Row(verticalAlignment = Alignment.Bottom) {
+                                        AnimatedNumberText(
+                                            value = finalCalories.toFloat(),
+                                            fontSize = 20.sp,
+                                            color = QingLvColors.VioletPrimary,
+                                            format = { it.roundToInt().toString() }
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = "kcal",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = QingLvColors.VioletPrimary,
+                                            modifier = Modifier.padding(bottom = 3.dp)
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = "— kcal",
+                                        style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                                            color = QingLvColors.VioletPrimary, fontFeatureSettings = "tnum")
+                                    )
+                                }
+                            }
+                            SoftInputField(
+                                value = name, onValueChange = { name = it.take(80) }, label = "食物名称",
+                                enabled = !busy, isError = name.isBlank()
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SoftInputField(
+                                    value = portion, onValueChange = { portion = it.take(8) }, label = "份量倍率",
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    modifier = Modifier.weight(1f), enabled = !busy, isError = multiplier == null
                                 )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    text = "kcal",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = QingLvColors.VioletPrimary,
-                                    modifier = Modifier.padding(bottom = 3.dp)
+                                SoftInputField(
+                                    value = calories, onValueChange = { calories = it.take(6) }, label = "每份热量(kcal)",
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(1f), enabled = !busy, isError = finalCalories == null
                                 )
                             }
-                        } else {
-                            Text(
-                                text = "— kcal",
-                                style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                                    color = QingLvColors.VioletPrimary, fontFeatureSettings = "tnum")
-                            )
+                            Text("1 份代表 AI 估算的原始份量；半份填 0.5，营养值也会同时换算。",
+                                fontSize = 12.sp, lineHeight = 18.sp, color = QingLvColors.InkSecondary)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SoftInputField(value = protein, onValueChange = { protein = it.take(5) },
+                                    label = "蛋白(g)", modifier = Modifier.weight(1f), enabled = !busy,
+                                    isError = finalProtein == null, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                SoftInputField(value = carbs, onValueChange = { carbs = it.take(5) },
+                                    label = "碳水(g)", modifier = Modifier.weight(1f), enabled = !busy,
+                                    isError = finalCarbs == null, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                                SoftInputField(value = fat, onValueChange = { fat = it.take(5) },
+                                    label = "脂肪(g)", modifier = Modifier.weight(1f), enabled = !busy,
+                                    isError = finalFat == null, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                            }
+                            if (valid) {
+                                AnimatedCounterText(
+                                    text = "本次记录：蛋白 ${finalProtein}g · 碳水 ${finalCarbs}g · 脂肪 ${finalFat}g",
+                                    fontSize = 12.sp,
+                                    color = QingLvColors.InkSecondary,
+                                    fontWeight = FontWeight.Normal
+                                )
+                            } else {
+                                Text("请输入有效份量及非负整数营养值", fontSize = 12.sp, color = QingLvColors.PeachInk)
+                            }
+                            if (result.note.isNotBlank()) {
+                                Text("说明：${result.note}", fontSize = 12.sp, lineHeight = 18.sp,
+                                    color = QingLvColors.InkSecondary)
+                            }
                         }
                     }
-                    SoftInputField(
-                        value = name, onValueChange = { name = it.take(80) }, label = "食物名称",
-                        enabled = !busy, isError = name.isBlank()
-                    )
+                    Spacer(modifier = Modifier.height(14.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        SoftInputField(
-                            value = portion, onValueChange = { portion = it.take(8) }, label = "份量倍率",
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier.weight(1f), enabled = !busy, isError = multiplier == null
-                        )
-                        SoftInputField(
-                            value = calories, onValueChange = { calories = it.take(6) }, label = "每份热量(kcal)",
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.weight(1f), enabled = !busy, isError = finalCalories == null
-                        )
-                    }
-                    Text("1 份代表 AI 估算的原始份量；半份填 0.5，营养值也会同时换算。",
-                        fontSize = 12.sp, lineHeight = 18.sp, color = QingLvColors.InkSecondary)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        SoftInputField(value = protein, onValueChange = { protein = it.take(5) },
-                            label = "蛋白(g)", modifier = Modifier.weight(1f), enabled = !busy,
-                            isError = finalProtein == null, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                        SoftInputField(value = carbs, onValueChange = { carbs = it.take(5) },
-                            label = "碳水(g)", modifier = Modifier.weight(1f), enabled = !busy,
-                            isError = finalCarbs == null, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                        SoftInputField(value = fat, onValueChange = { fat = it.take(5) },
-                            label = "脂肪(g)", modifier = Modifier.weight(1f), enabled = !busy,
-                            isError = finalFat == null, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    }
-                    if (valid) {
-                        AnimatedCounterText(
-                            text = "本次记录：蛋白 ${finalProtein}g · 碳水 ${finalCarbs}g · 脂肪 ${finalFat}g",
-                            fontSize = 12.sp,
-                            color = QingLvColors.InkSecondary,
-                            fontWeight = FontWeight.Normal
-                        )
-                    } else {
-                        Text("请输入有效份量及非负整数营养值", fontSize = 12.sp, color = QingLvColors.PeachInk)
-                    }
-                    if (result.note.isNotBlank()) {
-                        Text("说明：${result.note}", fontSize = 12.sp, lineHeight = 18.sp,
-                            color = QingLvColors.InkSecondary)
+                        Box(
+                            modifier = Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(16.dp))
+                                .background(QingLvColors.InputSurface)
+                                .border(1.dp, QingLvColors.CardHairline, RoundedCornerShape(16.dp))
+                                .bounceClickable(enabled = !busy, pressedScale = 0.96f) { runEstimate() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("重新估算", fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                                color = QingLvColors.InkPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Box(
+                            modifier = Modifier.weight(1.35f).height(48.dp).clip(RoundedCornerShape(16.dp))
+                                .background(if (valid && !busy) QingLvColors.LimeAccent else QingLvColors.DividerLight)
+                                .bounceClickable(enabled = valid && !busy, pressedScale = 0.96f) {
+                                    if (!valid) return@bounceClickable
+                                    val suffix = if (multiplier != 1.0) " ×${portion.trim()}份" else ""
+                                    onAddMeal(mealType, name.trim() + suffix, finalCalories!!,
+                                        finalProtein!!, finalCarbs!!, finalFat!!)
+                                    onDismiss()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("添加到${mealType.label}", fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                                color = if (valid && !busy) QingLvColors.InkOnLime else QingLvColors.InkMuted,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
-            }
-            Spacer(modifier = Modifier.height(14.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(16.dp))
-                        .background(QingLvColors.InputSurface)
-                        .border(1.dp, QingLvColors.CardHairline, RoundedCornerShape(16.dp))
-                        .bounceClickable(enabled = !busy, pressedScale = 0.96f) { runEstimate() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("重新估算", fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                        color = QingLvColors.InkPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Box(
-                    modifier = Modifier.weight(1.35f).height(48.dp).clip(RoundedCornerShape(16.dp))
-                        .background(if (valid && !busy) QingLvColors.LimeAccent else QingLvColors.DividerLight)
-                        .bounceClickable(enabled = valid && !busy, pressedScale = 0.96f) {
-                            if (!valid) return@bounceClickable
-                            val suffix = if (multiplier != 1.0) " ×${portion.trim()}份" else ""
-                            onAddMeal(mealType, name.trim() + suffix, finalCalories!!,
-                                finalProtein!!, finalCarbs!!, finalFat!!)
-                            onDismiss()
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("添加到${mealType.label}", fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                        color = if (valid && !busy) QingLvColors.InkOnLime else QingLvColors.InkMuted,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
             } else {
                 PrimaryLimeButton(
                     text = if (loading) "估算中…" else "开始估算热量",
